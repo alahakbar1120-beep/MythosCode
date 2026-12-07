@@ -1,0 +1,85 @@
+name: Mythos Code 1.0.0 release
+on:
+  workflow_dispatch:
+  push:
+    branches: ['mythos-code/step-1']
+    paths:
+      - '.github/workflows/release-100.yml'
+      - 'src/**'
+      - 'src-tauri/**'
+      - 'assets/**'
+      - 'package.json'
+      - 'package-lock.json'
+      - 'README-MYTHOS.md'
+permissions:
+  contents: read
+concurrency:
+  group: mythos-code-release-100
+  cancel-in-progress: false
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+      - name: Run frontend tests
+        run: npm test
+      - name: Build frontend
+        run: npm run build
+      - name: Generate native icons
+        run: npm run tauri -- icon assets/icon.svg
+      - name: Run native tests
+        run: cargo test --manifest-path src-tauri/Cargo.toml --lib
+      - name: Build Windows installer
+        run: npm run tauri -- build --bundles nsis
+      - name: Verify and stage release files
+        shell: pwsh
+        run: |
+          $installer = Get-ChildItem "src-tauri/target/release/bundle/nsis" -Filter "*.exe" -File | Select-Object -First 1
+          $app = "src-tauri/target/release/mythic-ai.exe"
+          if (-not $installer) { throw "NSIS installer was not produced." }
+          if (-not (Test-Path $app)) { throw "Application executable was not produced." }
+          New-Item -ItemType Directory -Force -Path release | Out-Null
+          Copy-Item $installer.FullName "release/Mythos-Code-1.0.0-Setup.exe"
+          Copy-Item $app "release/Mythos-Code-1.0.0.exe"
+          Get-FileHash "release/Mythos-Code-1.0.0-Setup.exe", "release/Mythos-Code-1.0.0.exe" -Algorithm SHA256 |
+            ForEach-Object { "$($_.Hash.ToLower())  $([System.IO.Path]::GetFileName($_.Path))" } |
+            Set-Content "release/SHA256SUMS.txt"
+          Get-ChildItem release | Select-Object Name, Length
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Mythos-Code-1.0.0-Windows-x64
+          path: release/*
+          if-no-files-found: error
+          retention-days: 30
+  publish:
+    needs: [build-windows]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: Mythos-Code-1.0.0-Windows-x64
+          path: release
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          BUILD_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          test -s release/Mythos-Code-1.0.0-Setup.exe
+          test -s release/Mythos-Code-1.0.0.exe
+          test -s release/SHA256SUMS.txt
+          gh release create v1.0.0 release/* \
+            --target "$BUILD_SHA" \
+            --title "Mythos Code 1.0.0" \
+            --notes "Mythos Code 1.0.0 for Windows x64. Includes the native NSIS installer, application executable and SHA-256 checksums. CI runs frontend tests, TypeScript/Vite production build, Rust tests and the Windows NSIS build before publishing. The installer is unsigned. Add your own Google Gemini API key in Code settings and run the built-in live diagnostic for all three configured models before relying on API access. Local build recipes require their respective toolchains on your PC."
+          gh release view v1.0.0 --json url,assets
