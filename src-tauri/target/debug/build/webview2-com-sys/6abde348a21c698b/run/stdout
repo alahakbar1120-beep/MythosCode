@@ -1,2 +1,0 @@
-cargo:rustc-link-search=native=C:\Users\zavba\OneDrive\Рабочий стол\MythosCode-mythos-code-google-ai-studio-agent\src-tauri\target\debug\build\webview2-com-sys/6abde348a21c698b\out\x64
-cargo:rustc-link-lib=advapi32

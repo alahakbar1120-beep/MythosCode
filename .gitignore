@@ -7,3 +7,7 @@ dist/
 *.exe
 *.log
 .run/
+
+src-tauri/target/
+dist/
+node_modules/
