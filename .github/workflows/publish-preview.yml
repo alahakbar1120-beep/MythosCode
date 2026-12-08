@@ -1,0 +1,61 @@
+name: Publish MythicAI 0.6.0 preview
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/publish-preview.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+  actions: read
+concurrency:
+  group: publish-mythicai-0.6.0
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      BUILD_SHA: 18f2308cfce60cd92a49d86ccc2ed9627e31667d
+    steps:
+      - name: Verify successful matching builds
+        run: |
+          set -euo pipefail
+          for run in 47643211795 47643211801; do
+            gh api "repos/$GH_REPO/actions/runs/$run" --jq ".conclusion == \"success\" and .head_sha == \"$BUILD_SHA\"" | grep -qx true
+          done
+      - uses: actions/download-artifact@v4
+        with:
+          name: MythicAI-Android-debug
+          run-id: 47643211795
+          github-token: ${{ github.token }}
+          path: android
+      - uses: actions/download-artifact@v4
+        with:
+          name: MythicAI-Windows-preview
+          run-id: 47643211801
+          github-token: ${{ github.token }}
+          path: windows
+      - name: Prepare exact build assets
+        run: |
+          set -euo pipefail
+          mkdir release
+          mapfile -d '' apks < <(find android -type f -name '*.apk' -print0)
+          mapfile -d '' exes < <(find windows -type f -name '*.exe' -print0)
+          test "${#apks[@]}" -eq 1
+          test "${#exes[@]}" -eq 1
+          cp "${apks[0]}" release/MythicAI-Android-arm64.apk
+          cp "${exes[0]}" release/MythicAI-Windows-x64.exe
+          test -s release/MythicAI-Android-arm64.apk
+          test -s release/MythicAI-Windows-x64.exe
+          (cd release && sha256sum *.apk *.exe > SHA256SUMS.txt)
+      - name: Publish verified assets
+        run: |
+          set -euo pipefail
+          tag=v0.6.0
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release upload "$tag" release/* --clobber
+          else
+            gh release create "$tag" release/* --target "$BUILD_SHA" --prerelease --title "MythicAI 0.6.0 — Technical preview" --notes "Android ARM64 debug APK and unsigned Windows x64 executable from successful CI builds. Native sign-in and phone-to-PC pairing have not been validated on physical devices. ChatGPT plan access requires an eligible account."
+          fi
+          gh release view "$tag" --json url,assets

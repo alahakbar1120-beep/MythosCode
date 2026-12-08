@@ -1,0 +1,17 @@
+name: Native Rust validation
+on:
+  push:
+    branches: [main, 'mythos-code/**']
+  pull_request:
+    branches: [main]
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  check:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Check Tauri native backend
+        run: cargo check --manifest-path src-tauri/Cargo.toml
