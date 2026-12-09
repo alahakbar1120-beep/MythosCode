@@ -24,7 +24,7 @@ type FontChoice='System'|'Serif'|'Mono';
 type Tone='Dark'|'Light'|'System';
 type Page='chat'|'settings';
 type SettingsCat='account'|'appearance'|'conversation'|'personalization'|'code'|'skills'|'connectors'|'memory'|'notifications'|'data'|'about';
-type Message={id:string;role:'user'|'assistant';text:string;files?:string[];images?:string[];demo?:boolean;interrupted?:boolean;artifact?:boolean;artifactHTML?:string;attachmentText?:string;error?:string;modelLabel?:string;receiving?:boolean};
+type Message={id:string;role:'user'|'assistant';text:string;files?:string[];images?:string[];demo?:boolean;interrupted?:boolean;artifact?:boolean;artifactHTML?:string;attachmentText?:string;error?:string;modelLabel?:string;receiving?:boolean;usage?:{tokens:number;durationMs:number;speed:number}};
 type Chat={id:string;title:string;messages:Message[]};
 type Prefs={theme:Theme;tone:Tone;motion:boolean;providerAccounts:Record<Provider,string>;chatModel:string;chatEffort:string;outputLength:number;contextWindow:number;fontSize:number;enterSend:boolean;autoScroll:boolean;instructions:string;chatMemory:string;codeMemory:string;chatMemoryEnabled:boolean;codeMemoryEnabled:boolean;backgroundReplies:boolean;replyNotifications:boolean;hapticCompletion:boolean;fontFamily:FontChoice;personalStyle:string;personalFriendliness:string;personalEnthusiasm:string;personalEmoji:string;personalVisual:string;personalHeadings:string;uiScale:number};
 
@@ -270,7 +270,7 @@ function App(){
  function jump(){following.current=true;setShowJump(false);const el=scrollRef.current;if(el)el.scrollTo({top:el.scrollHeight,behavior:prefs.motion&&!reduceMotion?'smooth':'instant'})}
 
  async function runResponse(chatId:string,history:Message[],msg:Message,continuing=false){
-  const id=uid();request.current=id;requestTarget.current={chatId,messageId:msg.id};sendLock.current=true;setBusy(true);
+  const startedAt=Date.now();const id=uid();request.current=id;requestTarget.current={chatId,messageId:msg.id};sendLock.current=true;setBusy(true);
   let text=msg.text;streamedText.current=text;let frame=0;
   updateMessage(chatId,msg.id,{receiving:true,modelLabel:modelName});
   const windowTokens=Math.min(prefs.contextWindow,activeModel.context);
@@ -296,7 +296,7 @@ function App(){
    const usedTokens=result.usage?.totalTokenCount??estimateTokens(text);
    commitUsage(chatProvider,chatAccount,prefs.chatModel,usedTokens);setUsageTick(value=>value+1);
    if(prefs.hapticCompletion&&!document.hidden&&request.current===id)navigator.vibrate?.(30);
-   if(request.current===id){const html=findHTML(text);updateMessage(chatId,msg.id,{text,artifactHTML:html,artifact:!!html,receiving:false,interrupted:false,error:undefined});setChats(cs=>cs.map(c=>c.id===chatId&&c.title==='New chat'&&text.trim()?{...c,title:text.trim().slice(0,48)}:c))}
+   if(request.current===id){const html=findHTML(text);const durationMs=Math.max(1,Date.now()-startedAt);const tokens=usedTokens;const speed=tokens/(durationMs/1000);updateMessage(chatId,msg.id,{text,artifactHTML:html,artifact:!!html,receiving:false,interrupted:false,error:undefined,usage:{tokens,durationMs,speed}});setChats(cs=>cs.map(c=>c.id===chatId&&c.title==='New chat'&&text.trim()?{...c,title:text.trim().slice(0,16)}:c))}
   }catch(e){releaseUsage(chatProvider,chatAccount,prefs.chatModel);if(request.current===id){updateMessage(chatId,msg.id,{text,receiving:false,interrupted:true,error:provider.friendlyError(e)});setAutoRetry(prev=>prev&&prev.msgId===msg.id?prev:{chatId,msgId:msg.id,attempts:0})}}
   finally{if(frame)cancelAnimationFrame(frame);if(request.current===id){request.current=null;requestTarget.current=null;sendLock.current=false;setBusy(false);setAutoRetry(null)}}
  }
@@ -607,6 +607,7 @@ const codeView=<CodeWorkspace modeSwitch={<ModeSwitch mode="Code" onChange={sele
          {m.receiving&&!m.text&&<div className="msg-status"><span className="dots"><i/><i/><i/></span>Thinking</div>}
          <div className="msg-body"><RichMessage text={m.text} streaming={!!m.receiving}/></div>
          {m.error&&<p className="msg-error" role="alert">{m.error}</p>}
+         {m.usage&&<div className="msg-meta"><span>{formatTokens(m.usage.tokens)} tokens</span><span>{m.usage.speed.toFixed(1)} tok/s</span><span>{(m.usage.durationMs/1000).toFixed(1)}s</span></div>}
          {m.artifact&&<div className="artifact-card">
           <button className="artifact-head" onClick={()=>openArtifact(m,'Preview')}>
            <span className="file-symbol"><FileCode2 size={18}/></span>

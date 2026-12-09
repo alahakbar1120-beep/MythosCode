@@ -591,3 +591,5 @@
  .composer{max-height:60vh;overflow:auto}
  .code-empty-actions{flex-direction:row}
 }
+
+.msg-meta{display:flex;gap:10px;font-size:11px;color:var(--faint);margin-top:4px}

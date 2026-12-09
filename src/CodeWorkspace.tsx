@@ -19,7 +19,7 @@ import {ArrowLeft,ArrowUp,BookOpen,Check,Code2,Copy,Folder,FolderOpen,Image as I
 
 type Entry={path:string;text:string};
 type Change={action:'create'|'update'|'delete';path:string;content?:string};
-type CodeMessage={id:string;role:'user'|'assistant';text:string;images?:string[];changes?:Change[];error?:string;status?:'working'|'done'|'error';summary?:string;recipe?:string;applied?:boolean};
+type CodeMessage={id:string;role:'user'|'assistant';text:string;images?:string[];changes?:Change[];error?:string;status?:'working'|'done'|'error';summary?:string;recipe?:string;applied?:boolean;usage?:{tokens:number;durationMs:number;speed:number}};
 type WorkSession={id:string;title:string;project?:string;messages:CodeMessage[];updated:number;status?:'idle'|'working'|'error';memory?:string};
 type Project={id:string;name:string;native:boolean};
 type Confirm={title:string;body:string;action:()=>void};
@@ -260,6 +260,7 @@ export default function CodeWorkspace({skills,skillList,connectors,memoryCards,m
   if(!account){setNotice('Add an API key first. Open Code settings to save a Gemini, NVIDIA or Groq key.');setAccountOpen(true);return}
   if(!root){setNotice('Open a project folder first.');return}
   busyLock.current=true;setAgentBusy(true);
+  const startedAt=Date.now();
   patchSession(sessionValue.id,value=>({...value,status:'working'}));
   const answer:CodeMessage={id:uid(),role:'assistant',text:'',status:'working'};
   addMessage(sessionValue.id,answer);
@@ -308,8 +309,9 @@ export default function CodeWorkspace({skills,skillList,connectors,memoryCards,m
    const message=result.message||'Done.';
    const summary=(result.summary||'').slice(0,12000);
    const recipe=typeof result.recommendedRecipe==='string'&&provider.buildRecipes.includes(result.recommendedRecipe)?result.recommendedRecipe:'';
-   updateMessage(sessionValue.id,answer.id,{text:message,changes,summary,recipe,status:'done'});
-   commitUsage(modelProvider,account,model,response.usage?.totalTokenCount??estimateTokens(message));
+   const durationMs=Math.max(1,Date.now()-startedAt);const tokens=response.usage?.totalTokenCount??estimateTokens(message);const speed=tokens/(durationMs/1000);
+   updateMessage(sessionValue.id,answer.id,{text:message,changes,summary,recipe,status:'done',usage:{tokens,durationMs,speed}});
+   commitUsage(modelProvider,account,model,tokens);
    patchSession(sessionValue.id,value=>({...value,status:'idle',memory:summary||value.memory}));
 
    if(nativeRoot&&policy!=='always'&&changes.length){
@@ -446,6 +448,7 @@ export default function CodeWorkspace({skills,skillList,connectors,memoryCards,m
        {message.status==='working'&&<div className="msg-status"><span className="dots"><i/><i/><i/></span>Working</div>}
        {message.text&&<div className="msg-body"><RichMessage text={message.text} streaming={message.status==='working'}/></div>}
        {message.error&&<p className="msg-error" role="alert">{message.error}</p>}
+       {message.usage&&<div className="msg-meta"><span>{formatTokens(message.usage.tokens)} tokens</span><span>{message.usage.speed.toFixed(1)} tok/s</span><span>{(message.usage.durationMs/1000).toFixed(1)}s</span></div>}
        {!!message.changes?.length&&<div className="diff-card">
         <div className="diff-head"><strong>{message.changes.length} file {message.changes.length===1?'change':'changes'}</strong>{message.applied?<span className="badge"><Check size={11}/>Applied</span>:<button className="btn primary" disabled={agentBusy} onClick={()=>void applyMessage(message)}>{nativeRoot?'Apply':'Apply to drafts'}</button>}</div>
         {message.changes.map(change=><details className="diff-file" key={change.action+change.path}>
