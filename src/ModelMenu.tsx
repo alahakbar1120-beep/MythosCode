@@ -1,6 +1,6 @@
 import {useEffect,useRef,useState,type KeyboardEvent as ReactKeyboardEvent} from 'react';
 import {Check,ChevronDown,KeyRound} from 'lucide-react';
-import {providers,remainingToday,dailyCap} from './models';
+import {providers,remainingToday} from './models';
 import type {ModelDef,Provider} from './models';
 
 function ReasoningSlider({options,value,onChange}:{options:readonly string[];value:string;onChange:(value:string)=>void}){
@@ -92,22 +92,24 @@ export default function ModelMenu({
       onClick={()=>setOpen(value=>!value)}>
       <span>{active?.name??'Model'}</span>
       <small className="model-reasoning">{effort}</small>
-      <small className="model-quota" title="Requests left today for this model and key">{left === Infinity ? '∞' : compact(left)} left</small>
+      {active&&active.provider!=='nvidia'&&<small className="model-quota" title={active.provider==='groq'?'Tokens left today for Groq':'Requests left today for this model and key'}>{left === Infinity ? '∞' : compact(left)} {active.provider==='groq'?'tokens':'left'}</small>}
       <ChevronDown size={13}/>
     </button>
     {open&&<div className="model-pop" role="menu">
       <div className="model-pop-label">{menuLabel}</div>
       {grouped.map(({provider,items})=><div className="model-group" key={provider.id}>
-        <div className="model-group-label">{provider.name}</div>
+        <div className="model-group-label">
+         <span>{provider.name}</span>
+         {provider.id==='groq'&&<small title="Shared token budget for Groq">{compact(remainingToday('groq',account,items[0]?.id??'').left)} tokens left</small>}
+        </div>
         {items.map(item=>{
           const selected=item.id===model;
           const quota=remainingToday(item.provider,account,item.id);
-          const unit=item.provider==='groq'?'tokens':'requests';
           return <button type="button" role="menuitemradio" aria-checked={selected} key={item.id}
             className={'model-option'+(selected?' picked':'')}
             onClick={()=>{onModel(item.id);if(!item.reasoning.includes(effort))onEffort(item.defaultReasoning)}}>
             <span>{item.name}</span>
-            <small className="model-option-quota">{quota.left===Infinity?'∞':quota.left} {unit}</small>
+            {item.provider==='gemini'&&<small className="model-option-quota">{quota.left===Infinity?'∞':quota.left} requests</small>}
             {selected&&<Check size={14}/>}
           </button>;
         })}

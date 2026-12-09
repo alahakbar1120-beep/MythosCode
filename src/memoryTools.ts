@@ -55,29 +55,26 @@ export function buildMemoryContext(query:string,cards:MemoryEntry[],scope:Memory
  return 'MEMORY CATALOG (short index only; full entries are not attached by default):\n'+index+'\n\nRETRIEVED MEMORY FOR THIS MESSAGE:\n'+full+'\n\nUse only retrieved entries as memory facts. The catalog tells you what exists; when a listed topic appears relevant but was not retrieved, ask the user to mention @memory or the exact memory title.';
 }
 
-export const memoryExportPrompt=`Create a portable memory profile for importing into another AI assistant.
+export const memoryExportPrompt=`Build one portable memory profile for Mythos. Mythos has a Chat mode and a Code mode, and one shared memory vault serves both.
 
-Extract only information that is explicitly supported by our conversation or saved memory. Do not invent facts or infer sensitive personal attributes. Mark uncertain or outdated details as uncertain. Omit secrets, passwords, account identifiers, private contact details and other credentials.
+Use only facts that our conversation or the saved notes explicitly support. Do not invent facts, do not guess, and do not infer sensitive personal attributes. Mark uncertain or outdated details as uncertain. Omit secrets, passwords, API keys, tokens, account identifiers and private contact details.
 
-Prioritize:
-1. Communication style and response preferences, including language, tone, formatting and how feedback should be given.
-2. Stable preferences, workflows, tools and constraints.
-3. Active projects: purpose, current architecture, decisions, status and next steps.
-4. Long-term goals and recurring topics that would materially improve future help.
-5. Important corrections: things previous assistants repeatedly got wrong.
+Write short lines, one fact per line. Start every line with a tag: [chat], [code] or [both]. Use these sections:
+1. Communication style: language, tone, answer length, formatting, how feedback should be given. [chat]
+2. Stable preferences, workflow rules, tools and limits. [both]
+3. Active projects: purpose, stack and versions, architecture, main decisions, current status, next steps. [code]
+4. Code and design system: colour tokens, spacing scale, radii, type scale, motion rules, naming, error handling, dependency policy, accessibility. [code]
+5. Long-term goals and recurring topics that would materially improve future help. [chat]
+6. Corrections: things earlier assistants got wrong and the right answer. [both]
 
-Do not copy the full conversation. Deduplicate, use concise factual statements, and distinguish user-confirmed facts from tentative inferences. Return Markdown with a short top-level "Memory index" followed by clearly titled sections. Make it useful as long-term reference data rather than a message to the user.`;
-export const codeMemoryPrompt=`Create a portable engineering brief for a coding assistant, based only on our conversation and saved notes. Do not invent facts. Omit secrets, tokens, credentials and private data.
-
-Focus on how code should be written and how the product should look, not on communication style:
-1. Stack and versions: language, framework, package manager, build and test commands.
-2. Architecture: folder layout, module boundaries, where state and data live, contracts between layers.
-3. Code conventions: naming, error handling, typing strictness, formatting, dependency policy, what not to add.
-4. Design system in code: colour tokens, spacing scale, radii, type scale, icon set, motion rules, component patterns, accessibility requirements.
-5. Constraints and review rules: performance budgets, platform limits, things that must never break.
-6. Open decisions and next steps.
-
-Return Markdown with a short "Code index" followed by titled sections. Keep it factual and dense, suitable as long-term reference data for a coding agent.`;
+Rules:
+- Do not copy the conversation. Remove duplicates.
+- Keep user-confirmed facts apart from tentative inferences.
+- Return Markdown only: a short "Memory index" list of section titles, then "## <Title>" sections.
+- Keep each section under 300 words so it imports as separate memory cards.
+- Write it as reference data for an assistant, not as a message to the user.`;
+/* The Code settings used to have its own prompt. Both modes now share one. */
+export const codeMemoryPrompt=memoryExportPrompt;
 export function parseImportedMemory(raw:string,scope:MemoryEntry['scope'],created=Date.now()):MemoryEntry[]{
  const text=raw.replace(/\r/g,'').trim().slice(0,40000);
  if(!text)return [];

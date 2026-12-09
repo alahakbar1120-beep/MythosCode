@@ -36,7 +36,7 @@ test('RPM limit prevents a second call in its rolling window',()=>{
 test('Full Access never asks questions and system prompt describes one-shot behavior',()=>{
  const prompt=buildCodeSystemPrompt('full',true,'Use concise answers.');
  assert.match(prompt,/one-shot text model/);
- assert.match(prompt,/exactly one Gemini generateContent request/);
+ assert.match(prompt,/exactly one model request/);
  assert.match(prompt,/Clarification questions are disabled/);
  assert.match(prompt,/FULL ACCESS/);
  assert.match(prompt,/Use concise answers/);

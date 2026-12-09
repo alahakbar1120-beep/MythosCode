@@ -4,7 +4,7 @@ import CodeWorkspace from './CodeWorkspace';
 import RichMessage from './RichMessage';
 import {CommandSuggestions,ConnectorManager,MemoryManager} from './ContextPanels';
 import {instructionsFor,slug} from './contextTools';
-import {parseImportedMemory,codeMemoryPrompt,memoryExportPrompt} from './memoryTools.ts';
+import {parseImportedMemory} from './memoryTools.ts';
 import type {Connector,MemoryCard} from './contextTools';
 import type {SkillRef as Skill} from './contextTools';
 import * as provider from './provider';
@@ -26,9 +26,9 @@ type Page='chat'|'settings';
 type SettingsCat='account'|'appearance'|'conversation'|'code'|'skills'|'connectors'|'memory'|'notifications'|'data'|'about';
 type Message={id:string;role:'user'|'assistant';text:string;files?:string[];images?:string[];demo?:boolean;interrupted?:boolean;artifact?:boolean;artifactHTML?:string;attachmentText?:string;error?:string;modelLabel?:string;receiving?:boolean};
 type Chat={id:string;title:string;messages:Message[]};
-type Prefs={theme:Theme;tone:Tone;motion:boolean;providerAccounts:Record<Provider,string>;chatModel:string;chatEffort:string;outputLength:number;contextWindow:number;fontSize:number;enterSend:boolean;autoScroll:boolean;instructions:string;chatMemory:string;codeMemory:string;chatMemoryEnabled:boolean;codeMemoryEnabled:boolean;backgroundReplies:boolean;replyNotifications:boolean;hapticCompletion:boolean;fontFamily:FontChoice;navPlacement:'bottom'|'top'};
+type Prefs={theme:Theme;tone:Tone;motion:boolean;providerAccounts:Record<Provider,string>;chatModel:string;chatEffort:string;outputLength:number;contextWindow:number;fontSize:number;enterSend:boolean;autoScroll:boolean;instructions:string;chatMemory:string;codeMemory:string;chatMemoryEnabled:boolean;codeMemoryEnabled:boolean;backgroundReplies:boolean;replyNotifications:boolean;hapticCompletion:boolean;fontFamily:FontChoice};
 
-const defaultPrefs:Prefs={theme:'Graphite',tone:'Dark',motion:true,providerAccounts:{gemini:'',nvidia:'',groq:''},chatModel:'gemini-3.8-flash',chatEffort:'Medium',outputLength:16384,contextWindow:256000,fontSize:16,enterSend:false,autoScroll:true,instructions:'',chatMemory:'',codeMemory:'',chatMemoryEnabled:true,codeMemoryEnabled:true,backgroundReplies:true,replyNotifications:false,hapticCompletion:false,fontFamily:'System',navPlacement:'bottom'};
+const defaultPrefs:Prefs={theme:'Graphite',tone:'Dark',motion:true,providerAccounts:{gemini:'',nvidia:'',groq:''},chatModel:'gemini-3.8-flash',chatEffort:'Medium',outputLength:16384,contextWindow:256000,fontSize:16,enterSend:false,autoScroll:true,instructions:'',chatMemory:'',codeMemory:'',chatMemoryEnabled:true,codeMemoryEnabled:true, backgroundReplies:true,replyNotifications:false,hapticCompletion:false,fontFamily:'System'};
 const uid=()=>globalThis.crypto?.randomUUID?.()??Math.random().toString(36).slice(2);
 const formatTokens=(value:number)=>value>=1_000_000?(value/1_000_000).toFixed(1)+'M':value>=1000?(value/1000).toFixed(value>=10000?0:1)+'K':String(value);
 function load<T,>(key:string,fallback:T):T{try{const v=localStorage.getItem(key);return v?JSON.parse(v) as T:fallback}catch{return fallback}}
@@ -49,15 +49,51 @@ function IconBtn({label,onClick,children,active=false,disabled=false}:{label:str
 function Toggle({label,on,onChange}:{label:string;on:boolean;onChange:()=>void}){
  return <button type="button" role="switch" aria-label={label} aria-checked={on} className={'toggle'+(on?' on':'')} onClick={onChange}><i/></button>
 }
+/* Small pill switch for Chat and Code. The thumb slides to the fixed slot of
+   the picked side, so it never leaves the track. */
+function ModeSwitch({mode,onChange,className=''}:{mode:'Chat'|'Code';onChange:(mode:'Chat'|'Code')=>void;className?:string}){
+ return <div className={'mode-switch '+className} role="tablist" aria-label="Chat or Code">
+  <span className={'mode-thumb'+(mode==='Code'?' right':'')} aria-hidden="true"/>
+  <button type="button" role="tab" aria-selected={mode==='Chat'} className={mode==='Chat'?'active':''} onClick={()=>onChange('Chat')}><MessageSquare size={13}/><span>Chat</span></button>
+  <button type="button" role="tab" aria-selected={mode==='Code'} className={mode==='Code'?'active':''} onClick={()=>onChange('Code')}><Terminal size={13}/><span>Code</span></button>
+ </div>
+}
+
+function Sidebar({mobile=false,collapsed=false,ctx}:{mobile?:boolean;collapsed?:boolean;ctx:any}){
+ const {filteredChats,active,page,desktopMode,query,setQuery,newChat,openChat,setRenameId,setName,setEditor,deleteChat,ask,nav,setDrawer,setDesktopNav}=ctx;
+ return <aside className={'side'+(mobile?' side-mobile':'')+(mobile&&ctx.drawer?' open':'')+(collapsed?' collapsed':'')} aria-label="Navigation" inert={mobile?!ctx.drawer:collapsed} aria-hidden={mobile?!ctx.drawer:collapsed?true:undefined}>
+  <div className="side-head">
+   <span className="side-mark"><Mark size={17}/></span>
+   <strong>Mythos</strong>
+   {mobile?<IconBtn label="Close navigation" onClick={()=>ctx.setDrawer(false)}><X size={17}/></IconBtn>:<IconBtn label="Collapse sidebar" onClick={()=>setDesktopNav(false)}><Menu size={17}/></IconBtn>}
+  </div>
+  <button className="side-new" onClick={()=>{newChat();ctx.setDrawer(false)}}><SquarePen size={16}/>New chat</button>
+  <label className="side-search"><Search size={14}/><input value={query} onChange={e=>setQuery(e.target.value)} placeholder="Search chats" aria-label="Search chats"/></label>
+  <div className="side-label">Chats</div>
+  <div className="side-list">
+   {filteredChats.map((item:any)=><div className={'side-chat'+(active===item.id&&page==='chat'&&desktopMode==='Chat'?' current':'')} key={item.id}>
+    <button className="side-chat-open" onClick={()=>{openChat(item.id);ctx.setDrawer(false)}}><span>{item.title}</span></button>
+    <span className="side-chat-actions">
+     <IconBtn label="Rename chat" onClick={()=>{setRenameId(item.id);setName(item.title);setEditor('rename')}}><SquarePen size={13}/></IconBtn>
+     <IconBtn label="Delete chat" onClick={()=>ask('Delete chat?','This conversation and its messages are removed from this device.',()=>deleteChat(item.id))}><Trash2 size={13}/></IconBtn>
+    </span>
+   </div>)}
+   {!filteredChats.length&&<p className="empty-note">No chats yet</p>}
+  </div>
+  <div className="side-foot">
+   <button className="side-settings" onClick={()=>{nav('settings');ctx.setDrawer(false)}}><Settings size={18}/><span>Settings</span></button>
+  </div>
+ </aside>
+}
 
 function App(){
  const [prefs,setPrefs]=useState<Prefs>(()=>{
   const stored=load<Partial<Prefs>&{chatAccount?:string}>('mythic.prefs',{});
   const legacy=stored.providerAccounts??{gemini:stored.chatAccount??'',nvidia:'',groq:''};
-  const accounts={...legacy,gemini:legacy.gemini??'',nvidia:legacy.nvidia??'',groq:legacy.groq??''};
+  const accounts={gemini:legacy.gemini??'',nvidia:legacy.nvidia??'',groq:legacy.groq??''};
   const rawFont=String((stored as {fontFamily?:string}).fontFamily??'');
   const font=rawFont==='PT Serif'?'Serif':rawFont==='JetBrains Mono'?'Mono':'System';
-  return {...defaultPrefs,...stored,theme:migrateTheme(stored.theme),tone:stored.tone??defaultPrefs.tone,providerAccounts:accounts,fontFamily:font as FontChoice,navPlacement:(stored as {navPlacement?:'bottom'|'top'}).navPlacement??'bottom'};
+  return {...defaultPrefs,...stored,theme:migrateTheme(stored.theme),tone:stored.tone??defaultPrefs.tone,providerAccounts:accounts,fontFamily:font as FontChoice};
  });
  const [accounts,setAccounts]=useState<Record<Provider,string[]>>({gemini:[],nvidia:[],groq:[]});
  const [accountProvider,setAccountProvider]=useState<Provider>('gemini');
@@ -84,7 +120,7 @@ function App(){
  void usageTick;
  const quota=remainingToday(chatProvider,chatAccount,prefs.chatModel);
  const connectedProviders=(Object.keys(accounts) as Provider[]).filter(p=>(accounts[p]||[]).length>0);
- const chatModels=connectedProviders.length?models.filter(m=>connectedProviders.includes(m.provider)):models;
+ const chatModels=connectedProviders.length?models.filter(m=>connectedProviders.includes(m.provider)):[];
  const [artifactHTML,setArtifactHTML]=useState('');
  const [chats,setChats]=useState<Chat[]>(()=>load<Chat[]>('mythic.chats',[{id:'welcome',title:'New chat',messages:[]}]).map(c=>({...c,messages:c.messages.map(m=>m.receiving?{...m,receiving:false,interrupted:true,error:'Previous session was interrupted.'}:m)})));
  const [active,setActive]=useState(()=>load('mythic.active','welcome'));
@@ -130,6 +166,7 @@ function App(){
  const imageInput=useRef<HTMLInputElement>(null);
  const textarea=useRef<HTMLTextAreaElement>(null);
  const timer=useRef<ReturnType<typeof setTimeout>|null>(null);
+ const migratedMemory=useRef(false);
 
  const chat=chats.find(c=>c.id===active)??chats[0];
  const messages=chat?.messages??[];
@@ -145,7 +182,7 @@ function App(){
    const next={gemini:[],nvidia:[],groq:[]} as Record<Provider,string[]>;
    for(const [id,list] of pairs)next[id]=list;
    setAccounts(next);
-   setPrefs(p=>{const picked={...p.providerAccounts};for(const id of ids)if(!next[id].includes(picked[id]))picked[id]=next[id][0]??'';return {...p,providerAccounts:picked}});
+   setPrefs(p=>{const picked={...p.providerAccounts};for(const id of ids)if(!next[id].includes(picked[id]))picked[id]=next[id][0]??'';const ready=models.filter(item=>next[item.provider].length>0);const chatModel=ready.some(item=>item.id===p.chatModel)?p.chatModel:(ready[0]?.id??p.chatModel);return {...p,providerAccounts:picked,chatModel,chatEffort:ready.some(item=>item.id===p.chatModel)?p.chatEffort:modelById(chatModel).defaultReasoning}});
   }).catch(error=>{if(provider.native)notify(provider.friendlyError(error))});
  },[]);
  useEffect(()=>{localStorage.setItem('mythic.prefs',JSON.stringify(prefs))},[prefs]);
@@ -155,6 +192,14 @@ function App(){
  useEffect(()=>{try{localStorage.setItem('mythic.draft.'+active,draft)}catch{}},[draft,active]);
  useEffect(()=>{localStorage.setItem('mythic.skills',JSON.stringify(skills))},[skills]);
  useEffect(()=>{try{localStorage.setItem('mythic.connectors',JSON.stringify(connectors));localStorage.setItem('mythic.memory.cards',JSON.stringify(memoryCards))}catch{setToast('Context storage is full.')}},[connectors,memoryCards]);
+ /* One shared vault: old Chat notes become memory cards once. */
+ useEffect(()=>{
+  if(migratedMemory.current)return;migratedMemory.current=true;
+  const notes=prefs.chatMemory.trim();
+  if(!notes)return;
+  setMemoryCards(old=>[...parseImportedMemory(notes,'chat',0),...old].slice(0,100));
+  setPrefs(value=>({...value,chatMemory:''}));
+ },[]);
  useEffect(()=>{folderInput.current?.setAttribute('webkitdirectory','');folderInput.current?.setAttribute('directory','')},[]);
  useEffect(()=>{if(!provider.native)return;void refreshDiskSkills();const timer=window.setInterval(()=>void refreshDiskSkills(),2500);return()=>window.clearInterval(timer)},[]);
  useEffect(()=>{const m=matchMedia('(prefers-color-scheme: dark)');const fn=()=>setSystemDark(m.matches);m.addEventListener('change',fn);return()=>m.removeEventListener('change',fn)},[]);
@@ -172,7 +217,7 @@ function App(){
   return()=>clearTimeout(timer);
  },[autoRetry]);
  useEffect(()=>()=>{if(timer.current)clearTimeout(timer.current)},[]);
- useEffect(()=>{const fn=(e:KeyboardEvent)=>{if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){e.preventDefault();setPaletteQuery('');setPaletteOpen(true);return}if(e.key==='Escape'){if(confirmBox){setConfirmBox(null);return}if(paletteOpen){setPaletteOpen(false);return}if(artifact){closeArtifact();return}setSheet(null);setEditor(null);setDrawer(false)}};window.addEventListener('keydown',fn);return()=>window.removeEventListener('keydown',fn)},[artifact,artifactHTML,artifactOriginal,paletteOpen,confirmBox]);
+ useEffect(()=>{const fn=(e:KeyboardEvent)=>{if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){e.preventDefault();setPaletteQuery('');setPaletteOpen(true);return}if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='b'){e.preventDefault();setDesktopNav(v=>!v);return}if(e.key==='Escape'){if(confirmBox){setConfirmBox(null);return}if(paletteOpen){setPaletteOpen(false);return}if(artifact){closeArtifact();return}setSheet(null);setEditor(null);setDrawer(false)}};window.addEventListener('keydown',fn);return()=>window.removeEventListener('keydown',fn)},[artifact,artifactHTML,artifactOriginal,paletteOpen,confirmBox]);
  const overlay=editor||sheet?'dialog':drawer?'drawer':null;
  useEffect(()=>{
   if(!overlay)return;
@@ -318,11 +363,16 @@ function App(){
  }
  function editDiskSkill(skill:Pick<provider.DiskSkill,'name'|'body'>){setEditIndex(null);setDiskSkillEdit(skill.name);setName(skill.name);setBody(skill.body);setEditor('skill')}
  function removeDiskSkill(skillName:string){ask('Delete /'+slug(skillName)+'?','The Markdown file is removed from the Skills folder.',()=>{void (async()=>{try{await provider.deleteDiskSkill(skillName);await refreshDiskSkills();notify('Deleted /'+slug(skillName))}catch(error){notify(String(error))}})()})}
- function nav(p:Page){stop();setPage(p);setDesktopMode('Chat');setDrawer(false);setSheet(null)}
+ function softTransition(run:()=>void){
+  const doc=document as Document&{startViewTransition?:(callback:()=>void)=>{finished?:Promise<void>}};
+  if(!prefs.motion||reduceMotion||document.hidden||!doc.startViewTransition){run();return}
+  try{const transition=doc.startViewTransition(run);void transition?.finished?.catch(()=>{})}catch{run()}
+ }
+ function nav(p:Page){stop();softTransition(()=>{setPage(p);setDesktopMode('Chat');setDrawer(false);setSheet(null)})}
  function selectDesktopMode(m:'Chat'|'Code'){stop();setDesktopMode(m);setPage('chat');setDrawer(false);setSheet(null)}
 
  const chatCategories:{id:SettingsCat;label:string;icon:React.ReactNode;terms:string}[]=[
-  {id:'account',label:'Account',icon:<KeyRound size={15}/>,terms:'key gemini google ai studio provider account'},
+  {id:'account',label:'Account',icon:<KeyRound size={15}/>,terms:'key gemini google ai studio nvidia groq inferx provider account'},
   {id:'appearance',label:'Appearance',icon:<Sun size={15}/>,terms:'theme color tone dark light font motion text size'},
   {id:'conversation',label:'Conversation',icon:<MessageSquare size={15}/>,terms:'enter send scroll instructions chat memory'},
   {id:'code',label:'Code',icon:<Code2 size={15}/>,terms:'code memory project workspace'},
@@ -337,6 +387,7 @@ function App(){
  const visibleCategories=chatCategories.filter(c=>!search||(c.label+' '+c.terms).toLowerCase().includes(search));
  const cat:SettingsCat|undefined=visibleCategories.some(c=>c.id===settingCat)?settingCat:visibleCategories[0]?.id;
  const filteredChats=chats.filter(c=>c.title.toLowerCase().includes(query.toLowerCase()));
+ const sidebarCtx={filteredChats,active,page,desktopMode,query,setQuery,newChat,openChat,setRenameId,setName,setEditor,deleteChat,ask,nav,drawer,setDrawer,desktopNav,setDesktopNav};
  const artifactList=chats.flatMap(c=>c.messages.filter(m=>m.artifact).map(m=>({c,m})));
  const paletteCommands=[
   {label:'New chat',detail:'Start a fresh conversation',run:()=>newChat()},
@@ -344,33 +395,9 @@ function App(){
   {label:'Open settings',detail:'Appearance and preferences',run:()=>nav('settings')}
  ];
  const filteredPalette=paletteCommands.filter(item=>(item.label+' '+item.detail).toLowerCase().includes(paletteQuery.toLowerCase()));
- const pageTitle=page==='chat'?(chat?.title||'Mythos'):page[0].toUpperCase()+page.slice(1);
+ 
 
- function Sidebar({mobile=false}:{mobile?:boolean}){
-  return <aside className={'side'+(mobile?' side-mobile':'')+(mobile&&drawer?' open':'')} aria-label="Navigation" inert={mobile&&!drawer} aria-hidden={mobile&&!drawer?true:undefined}>
-   <div className="side-head">
-    <span className="side-mark"><Mark size={17}/></span>
-    <strong>Mythos</strong>
-    {mobile?<IconBtn label="Close navigation" onClick={()=>setDrawer(false)}><X size={17}/></IconBtn>:<IconBtn label="Collapse sidebar" onClick={()=>setDesktopNav(false)}><Menu size={17}/></IconBtn>}
-   </div>
-   <button className="side-new" onClick={()=>{newChat();setDrawer(false)}}><SquarePen size={16}/>New chat</button>
-   <label className="side-search"><Search size={14}/><input value={query} onChange={e=>setQuery(e.target.value)} placeholder="Search chats" aria-label="Search chats"/></label>
-   <div className="side-label">Chats</div>
-   <div className="side-list">
-    {filteredChats.map(item=><div className={'side-chat'+(active===item.id&&page==='chat'&&desktopMode==='Chat'?' current':'')} key={item.id}>
-     <button className="side-chat-open" onClick={()=>{openChat(item.id);setDrawer(false)}}><span>{item.title}</span></button>
-     <span className="side-chat-actions">
-      <IconBtn label="Rename chat" onClick={()=>{setRenameId(item.id);setName(item.title);setEditor('rename')}}><SquarePen size={13}/></IconBtn>
-      <IconBtn label="Delete chat" onClick={()=>ask('Delete chat?','This conversation and its messages are removed from this device.',()=>deleteChat(item.id))}><Trash2 size={13}/></IconBtn>
-     </span>
-    </div>)}
-    {!filteredChats.length&&<p className="empty-note">No chats yet</p>}
-   </div>
-   <div className="side-foot">
-    <button className="side-settings" onClick={()=>{nav('settings');setDrawer(false)}}><Settings size={18}/><span>Settings</span></button>
-   </div>
-  </aside>
- }
+
 
  function renderSettings(){
   if(!cat)return <p className="empty-note">No settings match “{settingSearch}”.</p>;
@@ -389,24 +416,22 @@ function App(){
     <div className="set-block"><strong>Theme</strong>
      <div className="swatches">{(['Graphite','ChatGPT','Claude'] as Theme[]).map(t=>{
       const colors:Record<Theme,string[]>={Graphite:['#101114','#23262e','#8fb2e8'],ChatGPT:['#0c0c0e','#1f1f22','#4d8bff'],Claude:['#151515','#292927','#d97757']};
-      return <button key={t} className={'swatch'+(prefs.theme===t?' picked':'')} onClick={()=>patch({theme:t})}>
+      return <button key={t} className={'swatch'+(prefs.theme===t?' picked':'')} onClick={()=>softTransition(()=>patch({theme:t}))}>
        <i aria-hidden>{colors[t].map(color=><b key={color} style={{background:color}}/>)}</i>{t}{prefs.theme===t&&<Check size={13}/>}
       </button>})}</div>
     </div>
     <div className="set-row"><span><strong>Tone</strong><small>Dark, light, or follow the system</small></span>
-     <div className="seg">{(['Dark','Light','System'] as Tone[]).map(t=><button key={t} className={prefs.tone===t?'picked':''} onClick={()=>patch({tone:t})}>{t}</button>)}</div>
+     <div className="seg">{(['Dark','Light','System'] as Tone[]).map(t=><button key={t} className={prefs.tone===t?'picked':''} onClick={()=>softTransition(()=>patch({tone:t}))}>{t}</button>)}</div>
     </div>
     <div className="set-row"><span><strong>Font</strong><small>Interface typeface</small></span>
-     <div className="seg">{(['System','Serif','Mono'] as FontChoice[]).map(f=><button key={f} className={prefs.fontFamily===f?'picked':''} onClick={()=>patch({fontFamily:f})}>{f}</button>)}</div>
+     <div className="seg">{(['System','Serif','Mono'] as FontChoice[]).map(f=><button key={f} className={prefs.fontFamily===f?'picked':''} onClick={()=>softTransition(()=>patch({fontFamily:f}))}>{f}</button>)}</div>
     </div>
     <div className="set-row"><span><strong>Text size</strong><small>Message text</small></span>
      <div className="range"><input type="range" min={14} max={22} value={prefs.fontSize} aria-label="Text size" onChange={e=>patch({fontSize:Number(e.target.value)})}/><output>{prefs.fontSize}px</output></div>
     </div>
     <div className="set-row"><span><strong>Animations</strong><small>Transitions and motion</small></span><Toggle label="Animations" on={prefs.motion} onChange={()=>patch({motion:!prefs.motion})}/></div>
     <div className="set-row"><span><strong>Sidebar</strong><small>Show the navigation column</small></span><Toggle label="Sidebar" on={desktopNav} onChange={()=>setDesktopNav(v=>!v)}/></div>
-    <div className="set-row"><span><strong>Navigation bar</strong><small>Bottom or top placement</small></span>
-     <div className="seg">{(['bottom','top'] as const).map(v=><button key={v} className={prefs.navPlacement===v?'picked':''} onClick={()=>patch({navPlacement:v})}>{v}</button>)}</div>
-    </div>
+    
    </div>
   </>;
   if(cat==='conversation')return <>
@@ -418,27 +443,21 @@ function App(){
     <div className="set-row"><span><strong>Context window</strong><small>History budget sent with each message</small></span>
      <div className="seg">{([128000,256000,512000,1000000] as number[]).map(value=><button key={value} className={prefs.contextWindow===value?'picked':''} onClick={()=>patch({contextWindow:value})}>{value>=1000000?'1M':value/1024+'K'}</button>)}</div>
     </div>
-    <div className="set-row"><span><strong>Enter to send</strong><small>Shift + Enter for a new line</small></span><Toggle label="Enter to send" on={prefs.enterSend} onChange={()=>patch({enterSend:!prefs.enterSend})}/></div>
+    <div className="set-row"><span><strong>Enter to send</strong><small>{prefs.enterSend?'Shift + Enter adds a line':'Ctrl + Enter sends · Shift + Enter adds a line'}</small></span><Toggle label="Enter to send" on={prefs.enterSend} onChange={()=>patch({enterSend:!prefs.enterSend})}/></div>
     <div className="set-row"><span><strong>Follow response</strong><small>Scroll while the answer streams</small></span><Toggle label="Follow response" on={prefs.autoScroll} onChange={()=>patch({autoScroll:!prefs.autoScroll})}/></div>
     <div className="set-block"><strong>Instructions</strong><small>Added to every Chat request.</small>
      <textarea maxLength={4000} value={prefs.instructions} onChange={e=>patch({instructions:e.target.value})} placeholder="How should Mythos answer?"/>
     </div>
-    <div className="set-row"><span><strong>Chat memory</strong><small>Include saved memory cards and notes</small></span><Toggle label="Chat memory" on={prefs.chatMemoryEnabled} onChange={()=>patch({chatMemoryEnabled:!prefs.chatMemoryEnabled})}/></div>
-    {prefs.chatMemoryEnabled&&<div className="set-block"><strong>Notes</strong><small>Kept on this device.</small>
-     <textarea maxLength={8000} value={prefs.chatMemory} onChange={e=>patch({chatMemory:e.target.value})} placeholder="Preferences for Chat"/>
-     <div className="row-actions"><button className="btn" onClick={()=>copy(memoryExportPrompt)}><BookOpen size={14}/>Copy memory prompt</button></div>
-    </div>}
+    <div className="set-row"><span><strong>Memory</strong><small>Memory cards and both mode switches live in Settings → Memory</small></span><button className="btn" onClick={()=>setSettingCat('memory')}>Open Memory</button></div>
    </div>
   </>;
   if(cat==='code')return <>
    <h2 className="settings-title">Code</h2>
    <div className="set-group">
-    <div className="set-row"><span><strong>Code memory</strong><small>Include memory cards in Code projects</small></span><Toggle label="Code memory" on={prefs.codeMemoryEnabled} onChange={()=>patch({codeMemoryEnabled:!prefs.codeMemoryEnabled})}/></div>
     <div className="set-block"><strong>Code preferences</strong><small>Architecture, file conventions and design rules for Code. Added to every Code request.</small>
      <textarea maxLength={8000} value={prefs.codeMemory} onChange={e=>patch({codeMemory:e.target.value})} placeholder="Example: TypeScript strict, no new dependencies, 4px spacing scale, no gradients."/>
      <div className="row-actions">
       <button className="btn" onClick={()=>copy(prefs.codeMemory)} disabled={!prefs.codeMemory.trim()}><Copy size={14}/>Copy notes</button>
-      <button className="btn" onClick={()=>copy(codeMemoryPrompt)}><BookOpen size={14}/>Copy memory prompt</button>
      </div>
     </div>
     <div className="set-row"><span><strong>One request per send</strong><small>File writes and builds run locally and cost no extra requests.</small></span><span className="badge">Local</span></div>
@@ -471,7 +490,7 @@ function App(){
    </div>
   </>;
   if(cat==='connectors')return <><h2 className="settings-title">Connectors</h2><ConnectorManager items={connectors} onChange={setConnectors}/></>;
-  if(cat==='memory')return <><h2 className="settings-title">Memory</h2><MemoryManager cards={memoryCards} onChange={setMemoryCards}/></>;
+  if(cat==='memory')return <><h2 className="settings-title">Memory</h2><MemoryManager cards={memoryCards} onChange={setMemoryCards} chatEnabled={prefs.chatMemoryEnabled} codeEnabled={prefs.codeMemoryEnabled} onChatEnabled={()=>patch({chatMemoryEnabled:!prefs.chatMemoryEnabled})} onCodeEnabled={()=>patch({codeMemoryEnabled:!prefs.codeMemoryEnabled})}/></>;
   if(cat==='notifications')return <>
    <h2 className="settings-title">Notifications</h2>
    <div className="set-group">
@@ -493,7 +512,7 @@ function App(){
   </>;
   return <>
    <h2 className="settings-title">About</h2>
-   <div className="settings-version"><Mark size={26}/><span><strong>Mythos Code</strong><small>Version 1.0.0 · local runtime</small></span></div>
+   <div className="settings-version"><Mark size={26}/><span><strong>Mythos Code</strong><small>Version 1.1.0 · local runtime</small></span></div>
    <div className="set-group">
     <div className="set-row"><span><strong>Providers</strong><small>Gemini, NVIDIA, Groq</small></span><span className="badge">{accounts.gemini.length+accounts.nvidia.length+accounts.groq.length} keys</span></div>
     <div className="set-row"><span><strong>Requests</strong><small>One model request per message</small></span><span className="badge">Local</span></div>
@@ -509,23 +528,25 @@ function App(){
     <label className="settings-search"><Search size={13}/><input value={settingSearch} onChange={e=>setSettingSearch(e.target.value)} placeholder="Search" aria-label="Search settings"/></label>
     {visibleCategories.map(item=><button key={item.id} className={cat===item.id?'active':''} onClick={()=>setSettingCat(item.id)}>{item.icon}{item.label}</button>)}
    </nav>
-   <div className="settings-body"><div className="settings-inner">{renderSettings()}</div></div>
+   <div className="settings-body"><div className="settings-inner" key={cat}>{renderSettings()}</div></div>
   </div>;
   return null;
  }
 
- const showChat=page==='chat'&&(!desktop||desktopMode==='Chat');
+ const showChat=page==='chat'&&desktopMode==='Chat';
+ const codeView=<CodeWorkspace modeSwitch={<ModeSwitch mode="Code" onChange={selectDesktopMode} className="code-mode-switch"/>} notifications={prefs.replyNotifications} skillList={allSkills} connectors={connectors} memoryCards={prefs.codeMemoryEnabled?memoryCards:[]} memoryEnabled={prefs.codeMemoryEnabled} codeMemory={prefs.codeMemory} outputLength={prefs.outputLength} skills={allSkills.filter(s=>s.enabled!==false).map(s=>s.body).join('\n\n')}/>;
 
  return <div className={'app '+(prefs.motion&&!reduceMotion?'':'no-motion')+(keyboard?' keyboard-open':'')} data-theme={prefs.theme.toLowerCase()} data-tone={tone.toLowerCase()} data-font={prefs.fontFamily.toLowerCase()} style={{'--chat-font':prefs.fontSize+'px'} as React.CSSProperties}>
   {provider.native&&<TitleBar/>}
   <div className="app-body">
    {desktop?<>
-    {desktopNav&&desktopMode==='Chat'&&page==='chat'&&<Sidebar/>}
+    {desktopMode==='Chat'&&page==='chat'&&<Sidebar collapsed={!desktopNav} ctx={sidebarCtx}/>}
     <main className="main">
      {showChat?<section className="chat-view">
       <header className="chat-head">
        {!desktopNav&&<IconBtn label="Show sidebar" onClick={()=>setDesktopNav(true)}><Menu size={17}/></IconBtn>}
        <h1>{messages.length?chat?.title:'New chat'}</h1>
+       <ModeSwitch mode={desktopMode} onChange={selectDesktopMode}/>
        <span className="chat-tokens" title={'History budget '+Math.min(prefs.contextWindow,activeModel.context).toLocaleString()+' tokens'}>{formatTokens(chatTokens(messages))} tokens</span>
        <div className="chat-head-actions">
         <IconBtn label="New chat" onClick={()=>newChat()}><SquarePen size={16}/></IconBtn>
@@ -582,22 +603,16 @@ function App(){
         </div>
        </form>
       </footer>
-     </section>:desktopMode==='Code'?<CodeWorkspace notifications={prefs.replyNotifications} skillList={allSkills} connectors={connectors} memoryCards={prefs.codeMemoryEnabled?memoryCards:[]} memoryEnabled={prefs.codeMemoryEnabled} codeMemory={prefs.codeMemory} onCodeMemory={value=>patch({codeMemory:value})} outputLength={prefs.outputLength} skills={allSkills.filter(s=>s.enabled!==false).map(s=>s.body).join('\n\n')} onExit={()=>selectDesktopMode('Chat')}/>:renderPage()}
+           </section>:desktopMode==='Code'?codeView:renderPage()}
     </main>
-    {prefs.navPlacement==='bottom'&&<nav className="bottom-nav" aria-label="Navigation">
-     <button className={desktopMode==='Chat'?'active':''} onClick={()=>selectDesktopMode('Chat')}><MessageSquare size={16}/><span>Chat</span></button>
-     <button className={desktopMode==='Code'?'active':''} onClick={()=>selectDesktopMode('Code')}><Terminal size={16}/><span>Code</span></button>
-     <button className={page==='settings'?'active':''} onClick={()=>nav('settings')}><Settings size={16}/><span>Settings</span></button>
-     <button className={sheet==='account'?'active':''} onClick={()=>{setAccountProvider(chatProvider);setSheet('account')}}><KeyRound size={16}/><span>Account</span></button>
-    </nav>}
    </>:<>
     <header className="mobile-top">
      <IconBtn label="Open navigation" onClick={()=>setDrawer(true)}><Menu size={19}/></IconBtn>
-     <strong>{pageTitle}</strong>
+     <ModeSwitch mode={desktopMode} onChange={selectDesktopMode}/>
      <IconBtn label="New chat" onClick={()=>newChat()}><SquarePen size={18}/></IconBtn>
     </header>
     {drawer&&<button className="mobile-scrim" aria-label="Close navigation" onClick={()=>setDrawer(false)}/>}
-    <Sidebar mobile/>
+    <Sidebar mobile ctx={sidebarCtx}/>
     <main className="main">{showChat?<section className="chat-view">
       <main className="thread" ref={scrollRef} onScroll={onScroll}>
        {!messages.length?<div className="thread-empty"><Mark size={38}/><h2>What should we build?</h2></div>
@@ -619,13 +634,7 @@ function App(){
         </div>
        </form>
       </footer>
-    </section>:renderPage()}</main>
-    <nav className="mobile-tabs" aria-label="Navigation">
-     <button className={page==='chat'&&desktopMode==='Chat'?'active':''} onClick={()=>selectDesktopMode('Chat')}><MessageSquare size={18}/>Chat</button>
-     <button className={desktopMode==='Code'?'active':''} onClick={()=>selectDesktopMode('Code')}><Terminal size={18}/>Code</button>
-     <button className={page==='settings'?'active':''} onClick={()=>nav('settings')}><Settings size={18}/>Settings</button>
-     <button className={sheet==='account'?'active':''} onClick={()=>{setAccountProvider(chatProvider);setSheet('account')}}><KeyRound size={18}/>Account</button>
-    </nav>
+    </section>:desktopMode==='Code'?codeView:renderPage()}</main>
    </>}
   </div>
 

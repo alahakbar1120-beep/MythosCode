@@ -110,6 +110,9 @@ export type ChatTurn={role:'user'|'assistant';content:string;images?:string[]};
 export type ChatSettings={temperature:number;maxOutputTokens:number;contextWindow:number;tools:'auto'|'off'};
 export type ChatOutcome={text:string;modelVersion?:string;usage?:{promptTokenCount?:number;candidatesTokenCount?:number;totalTokenCount?:number}};
 
+const openAIBase=(value:Provider)=>value==='nvidia'?'https://integrate.api.nvidia.com/v1':'https://api.groq.com/openai/v1';
+const providerLabel=(value:Provider)=>value==='nvidia'?'NVIDIA':'Groq';
+
 const safetyCategories=['HARM_CATEGORY_HARASSMENT','HARM_CATEGORY_HATE_SPEECH','HARM_CATEGORY_SEXUALLY_EXPLICIT','HARM_CATEGORY_DANGEROUS_CONTENT','HARM_CATEGORY_CIVIC_INTEGRITY'];
 const safetySettings=safetyCategories.map(category=>({category,threshold:'BLOCK_NONE'}));
 const emptySchema={
@@ -167,6 +170,41 @@ export const generateGemini=async(requestId:string,account:string,model:string,e
  return {result,modelVersion:value.modelVersion,usage:value.usageMetadata};
 };
 
+/* ---- One structured Code request per send -------------------------------- */
+const stripJSONFence=(value:string)=>value.trim().replace(/^```(?:json)?\s*/i,'').replace(/```$/,'').trim();
+export const generateCode=async(requestId:string,providerId:Provider,account:string,model:string,effort:string,prompt:string,systemPrompt:string,images:string[]=[],maxOutputTokens=32768):Promise<GeminiResult>=>{
+ if(providerId==='gemini')return generateGemini(requestId,account,model,effort,prompt,systemPrompt,images,maxOutputTokens);
+ const definition=modelById(model);
+ const content=images.length&&definition.images
+  ?[...(prompt.trim()?[{type:'text',text:prompt}]:[]),...images.map(url=>({type:'image_url',image_url:{url}}))]
+  :prompt;
+ const base:Record<string,unknown>={
+  model,
+  messages:[{role:'system',content:systemPrompt},{role:'user',content}],
+  temperature:0.15,
+  max_tokens:Math.min(maxOutputTokens,definition.context)
+ };
+ const send=async(body:Record<string,unknown>)=>{
+  const result=await fetch(openAIBase(providerId)+'/chat/completions',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+localKey(providerId,account)},body:JSON.stringify(body)});
+  return {response:result,raw:await result.text()};
+ };
+ let {response,raw}=await send({...base,reasoning_effort:effort.toLowerCase(),response_format:{type:'json_object'}});
+ if(!response.ok&&response.status===400){({response,raw}=await send({...base,reasoning_effort:effort.toLowerCase()}))}
+ if(!response.ok&&response.status===400){({response,raw}=await send(base))}
+ if(!response.ok){
+  let detail=`HTTP ${response.status}`;
+  try{detail=(JSON.parse(raw) as {error?:{message?:string}}).error?.message||detail}catch{}
+  throw Error(`${providerLabel(providerId)} API error (${response.status}): ${detail.slice(0,700)}`);
+ }
+ const payload=JSON.parse(raw) as {choices?:{message?:{content?:string}}[];usage?:{prompt_tokens?:number;completion_tokens?:number;total_tokens?:number};model?:string};
+ const text=payload.choices?.[0]?.message?.content??'';
+ if(!text.trim())throw Error('The provider returned no response text.');
+ let result:GeminiResult['result'];
+ try{result=JSON.parse(stripJSONFence(text)) as GeminiResult['result']}catch{throw Error('The model response did not match the required JSON format.')}
+ if(typeof result.message!=='string'||!Array.isArray(result.changes))throw Error('The model response is missing required fields.');
+ return {result,modelVersion:payload.model,usage:payload.usage?{promptTokenCount:payload.usage.prompt_tokens,candidatesTokenCount:payload.usage.completion_tokens,totalTokenCount:payload.usage.total_tokens}:undefined};
+};
+
 /* ---- One chat request per message ---------------------------------------- */
 export const chat=(requestId:string,request:{
  provider:Provider;account:string;model:string;effort:string;input:ChatTurn[];systemPrompt:string;settings:ChatSettings;
@@ -193,7 +231,7 @@ export const chat=(requestId:string,request:{
   return {text,modelVersion:value.modelVersion,usage:value.usageMetadata};
  }
  /* NVIDIA NIM and Groq share the OpenAI-compatible chat completions shape. */
- const base=provider==='nvidia'?'https://integrate.api.nvidia.com/v1':'https://api.groq.com/openai/v1';
+ const base=openAIBase(provider);
  const messages:Record<string,unknown>[]=[{role:'system',content:systemPrompt}];
  for(const turn of input){
   if(turn.images?.length&&definition.images){
@@ -222,7 +260,7 @@ export const chat=(requestId:string,request:{
  if(!response.ok){
   let detail=`HTTP ${response.status}`;
   try{detail=(JSON.parse(raw) as {error?:{message?:string}}).error?.message||detail}catch{}
-  throw Error(`${provider==='nvidia'?'NVIDIA':'Groq'} API error (${response.status}): ${detail.slice(0,700)}`);
+  throw Error(`${providerLabel(provider)} API error (${response.status}): ${detail.slice(0,700)}`);
  }
  const payload=JSON.parse(raw) as {choices?:{message?:{content?:string;reasoning_content?:string}}[];usage?:{prompt_tokens?:number;completion_tokens?:number;total_tokens?:number};model?:string};
  const text=payload.choices?.[0]?.message?.content??'';
@@ -239,9 +277,9 @@ function autoToolList(prompt:string){
 
 export const testKey=async(provider:Provider,account:string,model:string)=>{
  if(provider==='gemini')return testGeminiKey(account,model);
- const base=provider==='nvidia'?'https://integrate.api.nvidia.com/v1':'https://api.groq.com/openai/v1';
+ const base=openAIBase(provider);
  const response=await fetch(base+'/models',{headers:{Authorization:'Bearer '+localKey(provider,account)}});
- if(!response.ok)throw Error(`${provider==='nvidia'?'NVIDIA':'Groq'} API error (${response.status}): ${(await response.text()).slice(0,300)}`);
+ if(!response.ok)throw Error(`${providerLabel(provider)} API error (${response.status}): ${(await response.text()).slice(0,300)}`);
  const data=await response.json() as {data?:{id:string}[]};
  if(!data.data?.some(item=>item.id===model))throw Error(`This key cannot see ${modelById(model).name}.`);
  return {model,success:true};

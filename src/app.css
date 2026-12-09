@@ -7,7 +7,10 @@
 .main{flex:1;min-width:0;min-height:0;display:flex;flex-direction:column;background:var(--bg)}
 
 /* ---------- Sidebar ---------- */
-.side{width:268px;flex:none;min-height:0;display:flex;flex-direction:column;padding:8px;background:var(--surface);border-right:1px solid var(--border)}
+.side{width:268px;flex:none;min-height:0;display:flex;flex-direction:column;padding:8px;background:var(--surface);border-right:1px solid var(--border);overflow:hidden;transition:width .26s var(--ease),padding .26s var(--ease),opacity .2s var(--ease),border-color .24s var(--ease),background-color .24s var(--ease)}
+.side.collapsed{width:0;padding-left:0;padding-right:0;border-right-width:0;opacity:0;transform:translateX(-8px);pointer-events:none}
+.side>*{transition:opacity .18s var(--ease)}
+.side.collapsed>*{opacity:0}
 .side-head{display:flex;align-items:center;gap:8px;height:40px;padding:0 2px 0 6px;flex:none}
 .side-mark{display:grid;place-items:center;color:var(--accent)}
 .side-head strong{flex:1;font-size:14px;font-weight:500;letter-spacing:-.01em}
@@ -315,7 +318,6 @@
 
 /* ---------- Mobile ---------- */
 .mobile-top{display:none}
-.mobile-tabs{display:none}
 .mobile-scrim{position:absolute;inset:0;z-index:29;background:#0008}
 .side-mobile{position:absolute;inset:0 auto 0 0;z-index:30;width:min(84%,282px);transform:translateX(-102%);transition:transform .22s var(--ease);box-shadow:var(--shadow)}
 .side-mobile.open{transform:none}
@@ -325,10 +327,7 @@
  .side:not(.side-mobile){display:none}
  .main{width:100%}
  .mobile-top{display:flex;align-items:center;gap:4px;height:52px;flex:none;padding:0 6px}
- .mobile-top strong{flex:1;min-width:0;text-align:center;font-size:13px;font-weight:450;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
- .mobile-tabs{display:flex;flex:none;height:52px;border-top:1px solid var(--border);background:var(--surface);padding-bottom:env(safe-area-inset-bottom,0px)}
- .mobile-tabs button{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;font-size:10px;color:var(--faint)}
- .mobile-tabs button.active{color:var(--text)}
+ .mobile-top .mode-switch{flex:1;justify-self:center;margin:0 auto;display:grid;max-width:172px}
  .chat-head{display:none}
  .thread{padding:4px 12px 12px}
  .thread-inner{padding-top:8px}
@@ -338,7 +337,6 @@
  .page{padding:14px 12px 40px}
  .settings{grid-template-columns:1fr;grid-template-rows:auto minmax(0,1fr);min-height:0}
  .settings-nav{flex-direction:row;border-right:0;border-bottom:1px solid var(--border);overflow-x:auto;padding:6px;gap:2px}
- .settings-nav-head{display:none}
  .settings-nav .settings-search{display:none}
  .settings-body{padding:16px 14px 40px}
  .settings-inner{gap:20px}
@@ -372,13 +370,23 @@
 
 /* Chat / Code transition, centred in the header. */
 .chat-head{position:relative}
-.mode-switch{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);display:flex;gap:2px;padding:3px;border:1px solid var(--border);border-radius:999px;background:var(--bg);z-index:2}
-.mode-switch button{height:26px;padding:0 15px;border-radius:999px;font-size:12px;color:var(--muted);transition:background .24s var(--ease),color .24s var(--ease),transform .18s var(--ease)}
+/* One track, one thumb. The thumb moves between two fixed slots, so it can
+   never leave the track or shift the header. */
+.mode-switch{position:relative;display:grid;grid-template-columns:1fr 1fr;gap:2px;padding:3px;border:1px solid var(--border);border-radius:999px;background:var(--bg);flex:none;z-index:2}
+.chat-head .mode-switch,.code-head .mode-switch{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%)}
+.code-head{position:relative}
+.mode-thumb{position:absolute;top:3px;bottom:3px;left:3px;width:calc((100% - 8px)/2);border-radius:999px;background:var(--surface2);box-shadow:0 1px 2px #0000002e;transition:transform .38s cubic-bezier(.22,1,.36,1)}
+.mode-thumb.right{transform:translateX(calc(100% + 2px))}
+.mode-switch button{position:relative;z-index:1;display:flex;align-items:center;justify-content:center;gap:5px;height:26px;min-width:64px;padding:0 12px;border-radius:999px;font-size:12px;color:var(--muted);transition:color .24s var(--ease)}
 .mode-switch button:hover{color:var(--text)}
-.mode-switch button.active{background:var(--surface2);color:var(--text);box-shadow:0 1px 0 #ffffff0f inset}
+.mode-switch button.active{color:var(--text)}
 .mode-switch button:active{transform:scale(.97)}
-.code-mode-switch{position:static;transform:none;margin-left:4px}
-.app:not(.no-motion) .mode-switch{animation:switch-in .28s var(--ease) both}
+.mode-switch button svg{color:inherit;opacity:.8;transition:color .24s var(--ease),opacity .24s var(--ease)}
+.mode-switch button.active svg{opacity:1;color:var(--accent)}
+.code-mode-switch{margin-right:2px}
+@media(max-width:1080px){.chat-head .mode-switch,.code-head .mode-switch{position:static;transform:none;margin-left:auto}}
+@media(max-width:899px){.chat-head .mode-switch,.code-head .mode-switch{position:static;transform:none;margin:0 auto}}
+@media(max-width:820px){.chat-tokens{display:none}}
 
 .chat-tokens{font:11px/1 var(--font-mono);color:var(--faint);font-variant-numeric:tabular-nums;white-space:nowrap;margin-left:2px}
 
@@ -437,6 +445,9 @@
 .app:not(.no-motion) .msg{animation:msg-in .3s var(--ease) both}
 .app:not(.no-motion) .settings{animation:panel-in .26s var(--ease) both}
 .app:not(.no-motion) .code{animation:panel-in .26s var(--ease) both}
+/* Chat and Code swap like a turned page. */
+.app:not(.no-motion) .main>.chat-view,.app:not(.no-motion) .main>.code{animation:mode-flip .34s var(--ease) both;transform-origin:top center}
+@keyframes mode-flip{from{opacity:0;transform:perspective(1400px) rotateX(5deg) translateY(6px) scale(.994)}to{opacity:1;transform:none}}
 .app:not(.no-motion) .dialog{animation:dialog-in .24s var(--ease) both}
 .app:not(.no-motion) .confirm-card{animation:dialog-in .2s var(--ease) both}
 .app:not(.no-motion) .side-chat{animation:msg-in .22s var(--ease) both}
@@ -449,8 +460,38 @@
 
 @keyframes dialog-in{from{opacity:0;transform:translateY(10px) scale(.985)}to{opacity:1;transform:none}}
 @keyframes panel-in{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
-@keyframes switch-in{from{opacity:0;transform:translate(-50%,calc(-50% + 5px))}to{opacity:1;transform:translate(-50%,-50%)}}
 @media(prefers-reduced-motion:reduce){.app *,.app *::before,.app *::after{animation-duration:.001ms!important;transition-duration:.001ms!important}}
 
 .icon-sm[aria-label*="Delete"],.icon-sm[aria-label*="Remove"],.icon-sm[aria-label*="remove"]{color:#c0493c}
 .icon-sm[aria-label*="Delete"]:hover,.icon-sm[aria-label*="Remove"]:hover,.icon-sm[aria-label*="remove"]:hover{background:rgba(192,73,60,.12)}
+
+.app,.app-body,.main,.side,.chat-view,.chat-head,.thread,.composer,.settings,.settings-nav,.settings-body,.set-group,.mobile-top,.dialog,.model-pop,.code,.code-head,.code-side{transition:background-color .28s var(--ease),color .2s var(--ease),border-color .24s var(--ease)}
+::view-transition-old(root),::view-transition-new(root){animation-duration:.22s;animation-timing-function:cubic-bezier(.22,1,.36,1)}
+::view-transition-old(root){animation-name:vt-out}
+::view-transition-new(root){animation-name:vt-in}
+@keyframes vt-out{to{opacity:0}}
+@keyframes vt-in{from{opacity:0}}
+
+.app:not(.no-motion) .settings-inner{animation:panel-in .22s var(--ease) both}
+.mobile-scrim{animation:scrim-in .2s var(--ease) both}
+@keyframes scrim-in{from{opacity:0}to{opacity:1}}
+.provider-tabs{flex-wrap:wrap}
+.provider-tab{flex:1 0 22%}
+@media(max-width:520px){.provider-tab{flex:1 0 44%}}
+
+/* The shared surface rule above must not replace the layout transitions of
+   the navigation panels, so the full lists are set again here. */
+.side{transition:width .3s var(--ease),padding .3s var(--ease),opacity .22s var(--ease),transform .3s var(--ease),background-color .28s var(--ease),border-color .24s var(--ease)}
+.side-mobile{transition:transform .26s var(--ease),background-color .28s var(--ease),border-color .24s var(--ease)}
+.code-side{transition:transform .26s var(--ease),background-color .28s var(--ease),border-color .24s var(--ease)}
+/* On phones the pill lives in the app header, so the Code header hides its copy. */
+@media(max-width:899px){.code-head .mode-switch{display:none}}
+/* Both sidebars share one width so the pill never shifts when modes swap. */
+.code-side{width:268px}
+/* Code composer: permission mode sits at the right of the input bar. */
+.composer-bar .code-access{gap:4px;height:28px;padding:0 6px 0 7px;border:1px solid var(--border);border-radius:8px;background:var(--surface);color:var(--faint);flex:none}
+.composer-bar .code-access:hover{border-color:color-mix(in oklab,var(--border) 55%,var(--muted))}
+.composer-bar .code-access svg{flex:none;color:var(--muted)}
+.composer-bar .code-access select{font-size:11px;color:var(--muted);padding:0 1px;max-width:96px}
+.composer-bar .code-access select:disabled{opacity:.6;cursor:default}
+@media(max-width:520px){.composer-bar .code-access select{max-width:74px;font-size:10.5px}}

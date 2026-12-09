@@ -330,8 +330,6 @@
   .app .suggestions button { min-height: 48px; padding: 8px 9px; gap: 7px; font-size: 12px; }
   .app .suggestions button > svg { width: 16px; height: 16px; }
   .app .suggestions .suggestion-arrow { display: none; }
-  .app .mobile-tabs { width: min(calc(100% - 24px), 426px); }
-  .app .mobile-tabs button.active { background: var(--accent-soft); color: var(--accent); }
   .app .topbar .icon-btn, .app .composer .icon-btn, .app .composer .send { min-width: 44px; min-height: 44px; }
   .app .composer.compact { padding-inline: 54px; min-height: 56px; border-radius: 30px; }
   .app .composer.expanded { border-radius: 23px; }
