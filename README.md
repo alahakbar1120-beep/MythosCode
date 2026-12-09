@@ -1,6 +1,6 @@
 # Mythos Code
 
-![Version](https://img.shields.io/badge/version-1.2.0-blue)
+![Version](https://img.shields.io/badge/version-1.3.0-blue)
 ![Platform](https://img.shields.io/badge/platform-Windows%20x64-0078D6)
 ![Tauri](https://img.shields.io/badge/Tauri-2-FFC131)
 ![React](https://img.shields.io/badge/React-19-61DAFB)
@@ -10,17 +10,16 @@ Mythos Code is a Windows desktop app for chat and coding with AI. It keeps one m
 
 [Download the latest release](https://github.com/alahakbar1120-beep/MythosCode/releases/latest)
 
-## What is new in 1.2.0
+## What is new in 1.3.0
 
-- NVIDIA keys now reach the provider. Requests go through the desktop bridge to avoid browser CORS limits.
-- Gemini code mode no longer fails with HTTP 400. XHigh is sent as HIGH.
-- Empty project folders work in Chat and Code.
-- API key tests have a timeout and no longer hang.
-- Error text can be selected and copied.
-- Personalization settings: style, friendliness, enthusiasm, emoji, visual answers, headings and lists.
-- UI scale: 80, 90, 100, 110 and 120 percent.
-- Hover tips explain each personalization choice.
-- Reduced motion, focus outlines and empty states are improved.
+- Usage panel in Settings shows today, yesterday, last week, last month and all time.
+- Token counter now includes chat reasoning and answer tokens for all chats.
+- Every AI reply still shows tokens spent, tok/s and response time.
+- The app still uses one model request per send in Chat and Code.
+- NVIDIA and Groq keys still route through the desktop bridge to avoid browser CORS limits.
+- Gemini code mode still sends XHigh as HIGH.
+- Empty project folders are still supported in Chat and Code.
+- Final error and code leftovers were reviewed and covered by the existing test set.
 
 ## Features
 
