@@ -1,4 +1,4 @@
-# Mythos Code 1.0.0 — Windows desktop coding workspace
+# Mythos Code 1.2.0 — Windows desktop coding workspace
 
 Mythos Code is a separate desktop-oriented coding workspace in the MythicAI repository. It uses one Gemini text-model request per task and a local, allowlisted Runner for builds and tests.
 
@@ -54,7 +54,7 @@ Builds run as the current OS user, with the project's normal file and network pe
 
 The project tree (paths only), relevant file contents found by local project search, explicit @-referenced files, selected editor file, project summary, enabled memory and selected skills may be sent to Google Gemini. Search and file reads happen only inside the selected project folder; the app does not upload the entire directory. Local builds run on the user's computer; project code may still be processed by the project's own build tools and package managers.
 
-## Mythos Code 1.0.0 release
+## Mythos Code 1.2.0 release
 
 This release targets Windows x64 and is built as a native Tauri desktop application. The GitHub release workflow runs frontend tests, TypeScript/Vite production build, Rust tests, and creates the NSIS installer plus the application executable. The installer is unsigned; Windows SmartScreen may show an unknown-publisher warning.
 

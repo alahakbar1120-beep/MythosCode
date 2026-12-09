@@ -1,19 +1,79 @@
-# Mythic Code
+# Mythos Code
 
-Mythic Code is a Windows-first Gemini coding workspace. Chat and Code use separately selected Google AI Studio API keys. Keys are stored in the operating-system credential store.
+![Version](https://img.shields.io/badge/version-1.2.0-blue)
+![Platform](https://img.shields.io/badge/platform-Windows%20x64-0078D6)
+![Tauri](https://img.shields.io/badge/Tauri-2-FFC131)
+![React](https://img.shields.io/badge/React-19-61DAFB)
+![Build](https://img.shields.io/badge/build-GitHub%20Actions-2088FF)
 
-## How it works
+Mythos Code is a Windows desktop app for chat and coding with AI. It keeps one model request per send. It never runs hidden tool loops.
 
-- **Chat:** one Gemini `generateContent` request for each Send. Chat keeps local history, attachments, instructions and selectable model settings.
-- **Code:** one structured Gemini response for each task. Mythic Code validates the response, applies approved file operations inside the selected project, and runs only its predefined build recipes. Clarification answers are a new Send and use a new model request.
-- **Project access:** files are limited to the selected folder. Permission mode controls changes and build execution. The model has no direct filesystem or shell access.
-- **API keys:** add multiple named keys, select different keys for Chat and Code, test access, or remove a saved key in settings.
+[Download the latest release](https://github.com/alahakbar1120-beep/MythosCode/releases/latest)
 
-The app uses named Gemini API key profiles stored in the operating system credential vault.
+## What is new in 1.2.0
+
+- NVIDIA keys now reach the provider. Requests go through the desktop bridge to avoid browser CORS limits.
+- Gemini code mode no longer fails with HTTP 400. XHigh is sent as HIGH.
+- Empty project folders work in Chat and Code.
+- API key tests have a timeout and no longer hang.
+- Error text can be selected and copied.
+- Personalization settings: style, friendliness, enthusiasm, emoji, visual answers, headings and lists.
+- UI scale: 80, 90, 100, 110 and 120 percent.
+- Hover tips explain each personalization choice.
+- Reduced motion, focus outlines and empty states are improved.
+
+## Features
+
+### Chat
+
+- One Gemini request per message.
+- Local history, attachments, instructions and memory cards.
+- Multiple named API keys per provider.
+- Artifacts and connectors.
+
+### Code
+
+- One structured model response per task.
+- Local project files only. The model has no direct filesystem or shell access.
+- Apply proposed changes after review.
+- Run allowlisted build recipes locally.
+- Permission modes: ask everything, ask important, full access.
+
+### Providers
+
+- Gemini
+- NVIDIA
+- Groq
+
+Each model uses a key from its own provider.
+
+### Personalization
+
+- Base style and tone
+- Friendliness
+- Enthusiasm
+- Emoji use
+- Visual answers
+- Headings and lists
+
+### Interface
+
+- Theme: Graphite, ChatGPT, Claude
+- Tone: dark, light, system
+- Font: system, serif, mono
+- Text size and interface scale
+- Motion toggle
+
+## Download and install
+
+1. Open the [Releases page](https://github.com/alahakbar1120-beep/MythosCode/releases).
+2. Download `Mythos-Code-1.2.0-Setup.exe` or `Mythos-Code-1.2.0.exe`.
+3. Run the installer. The installer is unsigned, so Windows may show a SmartScreen warning.
+4. Add an API key in Settings.
 
 ## Run locally
 
-Install Node.js 22 and the Rust toolchain required by Tauri 2. Then run:
+Install Node.js 22 and the Rust toolchain for Tauri 2. Then run:
 
 ```bash
 npm install
@@ -22,10 +82,28 @@ npm test
 npm run tauri -- dev
 ```
 
-On first use, add an API key from Google AI Studio in **Settings → Gemini API keys**. Chat and Code each have their own selected key and model settings.
+## Build and release
 
-## Windows build
+The Windows native build workflow runs frontend tests, builds the frontend, runs Rust tests, and builds the NSIS installer. See `RELEASE-BUILD.md` for details.
 
-The **Windows native build** GitHub Actions workflow builds the Windows app, runs frontend and Rust tests, and uploads the NSIS installer and executable as the `Mythos-Code-Windows-x64` artifact.
+## Safety
 
-See [README-MYTHOS.md](README-MYTHOS.md) for the Code workflow and [RELEASE-BUILD.md](RELEASE-BUILD.md) for release steps.
+- Files stay inside the selected project folder.
+- The model returns proposals. The app validates paths and applies changes.
+- Backups are created for file changes.
+- Local builds use allowlisted recipes only.
+- No API key is bundled with the installer.
+
+## Links
+
+- [Releases](https://github.com/alahakbar1120-beep/MythosCode/releases)
+- [Issues](https://github.com/alahakbar1120-beep/MythosCode/issues)
+
+## In short
+
+- Mythos Code is a Windows desktop app for chat and coding with AI.
+- It uses one model request per send.
+- It supports Gemini, NVIDIA and Groq keys.
+- Code mode edits local projects and runs allowlisted builds.
+- Version 1.2.0 adds NVIDIA connectivity, empty folders, personalization, UI scale and polish.
+- The installer is unsigned, so Windows may show a SmartScreen warning.
