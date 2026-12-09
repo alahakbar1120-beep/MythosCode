@@ -66,7 +66,7 @@ Each model uses a key from its own provider.
 ## Download and install
 
 1. Open the [Releases page](https://github.com/alahakbar1120-beep/MythosCode/releases).
-2. Download `Mythos-Code-1.2.0-Setup.exe` or `Mythos-Code-1.2.0.exe`.
+2. Download `Mythos-Code-1.3.0-Setup.exe` or `Mythos-Code-1.3.0.exe`.
 3. Run the installer. The installer is unsigned, so Windows may show a SmartScreen warning.
 4. Add an API key in Settings.
 
