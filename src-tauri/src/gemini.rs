@@ -1,11 +1,10 @@
 use crate::{err, http, AppState, Result};
-use keyring::Entry;
+use crate::keys;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::{fs, path::PathBuf};
 use tauri::{AppHandle, Manager, State};
 
-const SERVICE: &str = "mythos-code-gemini";
 const MAX_KEY_BYTES: usize = 512;
 const MODELS: [&str; 3] = ["gemini-4-hydrogen", "gemini-3.8-flash", "gemini-3.5-flash-lite"];
 
@@ -36,40 +35,37 @@ fn write_index(app: &AppHandle, index: &AccountIndex) -> Result<()> {
     fs::write(&temp, serde_json::to_vec_pretty(index).map_err(err)?).map_err(err)?;
     { let _ = fs::remove_file(&path); fs::rename(temp, path).map_err(err) }
 }
-fn entry(name: &str) -> Result<Entry> {
-    Entry::new(SERVICE, name).map_err(err)
-}
 
 #[tauri::command]
 pub async fn list_gemini_accounts(app: AppHandle) -> Result<Vec<String>> {
     Ok(read_index(&app)?.accounts)
 }
 #[tauri::command]
-pub async fn save_gemini_account(app: AppHandle, name: String, api_key: String) -> Result<()> {
+pub async fn save_gemini_account(app: AppHandle, name: String, api_key: String) -> Result<String> {
     let name = account_name(&name)?;
     let key = api_key.trim();
     if key.len() < 20 || key.len() > MAX_KEY_BYTES || key.chars().any(char::is_whitespace) {
         return Err("The API key looks invalid. Check that it contains no spaces or line breaks.".into());
     }
-    entry(&name)?.set_password(key).map_err(|_| "Could not save the key in the operating-system credential store. Check that the system keychain is available.".to_string())?;
     let mut index = read_index(&app)?;
-    if !index.accounts.contains(&name) {
-        if index.accounts.len() >= 10 { return Err("Mythos keeps up to 10 keys. Remove one before adding another.".into()); }
-        index.accounts.push(name); index.accounts.sort();
-    }
-    write_index(&app, &index)
+    let known = index.accounts.contains(&name);
+    if !known && index.accounts.len() >= 10 { return Err("Mythos keeps up to 10 keys. Remove one before adding another.".into()); }
+    let store = keys::put(&app, &name, key)?;
+    if !known { index.accounts.push(name); index.accounts.sort(); }
+    write_index(&app, &index)?;
+    Ok(store)
 }
 #[tauri::command]
 pub async fn delete_gemini_account(app: AppHandle, name: String) -> Result<()> {
     let name = account_name(&name)?;
-    let _ = entry(&name)?.delete_credential();
+    keys::delete(&app, &name);
     let mut index = read_index(&app)?;
     index.accounts.retain(|item| item != &name);
     write_index(&app, &index)
 }
 
 #[tauri::command]
-pub async fn gemini_generate(_app: AppHandle, state: State<'_,AppState>, request_id: String, account: String, model: String, effort: String, prompt: String, system_prompt: String, images: Option<Vec<String>>, settings: Option<Value>) -> Result<Value> {
+pub async fn gemini_generate(app: AppHandle, state: State<'_,AppState>, request_id: String, account: String, model: String, effort: String, prompt: String, system_prompt: String, images: Option<Vec<String>>, settings: Option<Value>) -> Result<Value> {
     let account = account_name(&account)?;
     if !MODELS.contains(&model.as_str()) { return Err("Unsupported Gemini model.".into()); }
     if prompt.trim().is_empty() || prompt.len() > 900_000 { return Err("Prompt is empty or exceeds the 900 KB limit.".into()); }
@@ -81,7 +77,7 @@ pub async fn gemini_generate(_app: AppHandle, state: State<'_,AppState>, request
         _ => false
     };
     if !effort_allowed { return Err(format!("Thinking level '{effort}' is not supported by {model}.")); }
-    let api_key = entry(&account)?.get_password().map_err(|_| format!("No API key is saved for account '{account}'. Add it in Mythos Code settings."))?;
+    let api_key = keys::api_key(&app, &account)?;
     let mut generation = json!({
         "responseMimeType": "application/json",
         "responseSchema": {
@@ -195,7 +191,7 @@ pub async fn gemini_generate(_app: AppHandle, state: State<'_,AppState>, request
 }
 
 #[tauri::command]
-pub async fn gemini_chat(state: State<'_,AppState>, request_id: String, account: String, model: String, effort: String, input: Value, system_prompt: String, settings: Option<Value>) -> Result<Value> {
+pub async fn gemini_chat(app: AppHandle, state: State<'_,AppState>, request_id: String, account: String, model: String, effort: String, input: Value, system_prompt: String, settings: Option<Value>) -> Result<Value> {
     let account = account_name(&account)?;
     if !MODELS.contains(&model.as_str()) { return Err("Unsupported Gemini model.".into()); }
     if request_id.trim().is_empty() || request_id.len()>128 { return Err("Invalid Gemini request identifier.".into()); }
@@ -223,7 +219,7 @@ pub async fn gemini_chat(state: State<'_,AppState>, request_id: String, account:
         if !parts.is_empty() { contents.push(json!({"role":role,"parts":parts})); }
     }
     if contents.is_empty() { return Err("Chat history contains no text.".into()); }
-    let api_key=entry(&account)?.get_password().map_err(|_|format!("No Gemini API key is saved for '{account}'. Add it in Chat settings."))?;
+    let api_key=keys::api_key(&app, &account)?;
     {
         let mut consumed=state.gemini_requests.lock().map_err(err)?;
         if consumed.iter().any(|id|id==&request_id) { return Err("This chat send has already used its Gemini request. Automatic retries are blocked.".into()); }
@@ -262,10 +258,10 @@ pub async fn gemini_chat(state: State<'_,AppState>, request_id: String, account:
 }
 
 #[tauri::command]
-pub async fn test_gemini_key(account: String, model: String) -> Result<Value> {
+pub async fn test_gemini_key(app: AppHandle, account: String, model: String) -> Result<Value> {
     let account = account_name(&account)?;
     if !MODELS.contains(&model.as_str()) { return Err("Выбрана неподдерживаемая модель Gemini.".into()); }
-    let api_key = entry(&account)?.get_password().map_err(|_| format!("Для профиля «{account}» не сохранён ключ Gemini."))?;
+    let api_key = keys::api_key(&app, &account)?;
     let body = json!({"contents":[{"role":"user","parts":[{"text":"Reply with exactly OK."}]}],"generationConfig":{"maxOutputTokens":8,"temperature":0}});
     let response = http()?.post(format!("https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"))
         .header("x-goog-api-key", api_key).json(&body).send().await.map_err(|_| "Не удалось подключиться к Gemini. Проверьте интернет и повторите попытку.")?;
@@ -290,10 +286,9 @@ pub async fn test_gemini_key(account: String, model: String) -> Result<Value> {
 
 
 #[tauri::command]
-pub async fn test_gemini_models(account: String) -> Result<Value> {
+pub async fn test_gemini_models(app: AppHandle, account: String) -> Result<Value> {
     let account = account_name(&account)?;
-    let api_key = entry(&account)?.get_password()
-        .map_err(|_| format!("No API key is saved for account '{account}'."))?;
+    let api_key = keys::api_key(&app, &account)?;
     let listing = http()?.get("https://generativelanguage.googleapis.com/v1beta/models")
         .query(&[("pageSize", "100")])
         .header("x-goog-api-key", &api_key)
@@ -372,9 +367,9 @@ pub async fn test_gemini_models(account: String) -> Result<Value> {
 }
 
 #[tauri::command]
-pub async fn inspect_gemini_models(account: String) -> Result<Value> {
+pub async fn inspect_gemini_models(app: AppHandle, account: String) -> Result<Value> {
     let account = account_name(&account)?;
-    let api_key = entry(&account)?.get_password().map_err(|_| format!("No API key is saved for account '{account}'."))?;
+    let api_key = keys::api_key(&app, &account)?;
     let response = http()?.get("https://generativelanguage.googleapis.com/v1beta/models")
         .query(&[("pageSize", "100")])
         .header("x-goog-api-key", api_key)

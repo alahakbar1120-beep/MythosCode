@@ -15,7 +15,7 @@ import type {PickedFile} from './archive';
 import type {FormEvent} from 'react';
 import AccountPanel from './AccountPanel';
 import ModelMenu from './ModelMenu';
-import {ArrowLeft,ArrowUp,BookOpen,Check,Code2,Copy,Folder,FolderOpen,Image as ImageIcon,LoaderCircle,Menu,Pencil,Play,Plus,Settings,ShieldCheck,Square,SquarePen,Trash2,X} from 'lucide-react';
+import {ArrowLeft,ArrowUp,BookOpen,Check,Code2,Copy,Folder,FolderOpen,Image as ImageIcon,KeyRound,LoaderCircle,Menu,Pencil,Play,Plus,Settings,ShieldCheck,Square,SquarePen,Trash2,X} from 'lucide-react';
 
 type Entry={path:string;text:string};
 type Change={action:'create'|'update'|'delete';path:string;content?:string};
@@ -68,7 +68,7 @@ export default function CodeWorkspace({skills,skillList,connectors,memoryCards,m
  const [lastPaths,setLastPaths]=useState<string[]>([]);
  const [accountsByProvider,setAccountsByProvider]=useState<Record<Provider,string[]>>({gemini:[],nvidia:[],groq:[]});
  const [accountProvider,setAccountProvider]=useState<Provider>(()=>modelById(localStorage.getItem('mythos.code.model')||'gemini-3.8-flash').provider);
- const [account,setAccount]=useState(()=>localStorage.getItem('mythos.code.account')||'');
+ const [accountChoice,setAccountChoice]=useState(()=>localStorage.getItem('mythos.code.account')||'');
  const [model,setModel]=useState(()=>localStorage.getItem('mythos.code.model')||'gemini-3.8-flash');
  const [effort,setEffort]=useState(()=>localStorage.getItem('mythos.code.effort')||modelById(localStorage.getItem('mythos.code.model')||'gemini-3.8-flash').defaultReasoning);
  const [policy,setPolicy]=useState<provider.Policy>(()=>(localStorage.getItem('mythos.code.policy') as provider.Policy)||'always');
@@ -97,10 +97,13 @@ export default function CodeWorkspace({skills,skillList,connectors,memoryCards,m
  const session=sessions.find(item=>item.id===sessionId)??sessions[0];
  const loose=sessions.filter(item=>!item.project);
  const effortOptions=modelById(model).reasoning;
- const codeProviders=(['gemini'] as Provider[]).filter(id=>accountsByProvider[id].length>0);
+ const codeProviders=(['gemini','nvidia','groq'] as Provider[]).filter(id=>accountsByProvider[id].length>0);
  const codeModels=models.filter(item=>codeProviders.includes(item.provider));
  const accounts=accountsByProvider[accountProvider];
  const modelProvider=modelById(model).provider;
+ /* One key per provider: the request always uses a key of the model's own
+    provider, never a key that belongs to another provider. */
+ const account=accountsByProvider[modelProvider].includes(accountChoice)?accountChoice:(accountsByProvider[modelProvider][0]??'');
  const quota=remainingToday(modelProvider,account,model);
  const chatTitle=session?.title??'New chat';
 
@@ -111,18 +114,21 @@ export default function CodeWorkspace({skills,skillList,connectors,memoryCards,m
  useEffect(()=>{localStorage.setItem('mythos.code.effort',effort)},[effort]);
  useEffect(()=>{localStorage.setItem('mythos.code.policy',policy)},[policy]);
  useEffect(()=>{
-  const ids:Provider[]=['gemini'];
+  const ids:Provider[]=['gemini','nvidia','groq'];
   void Promise.all(ids.map(id=>provider.listAccounts(id).then(list=>[id,list] as const).catch(()=>[id,[] as string[]] as const))).then(pairs=>{
    const next={...accountsByProvider};
    for(const [id,list] of pairs)next[id]=list;
    setAccountsByProvider(next);
+   const ready=ids.filter(id=>next[id].length);
    const preferred=modelById(model).provider;
-   const supported:Provider[]=['gemini'];
-   const chosenProvider=supported.includes(preferred)&&next[preferred].length?preferred:preferred;
-   const first=next[chosenProvider][0]??'';
-   setAccount(current=>next[chosenProvider].includes(current)?current:first);
-   if(!next[chosenProvider].length)setModel(next.gemini.length?modelsOf('gemini')[0].id:model);
+   const chosenProvider=ready.includes(preferred)?preferred:(ready[0]??preferred);
    setAccountProvider(chosenProvider);
+   setAccountChoice(current=>next[chosenProvider].includes(current)?current:(next[chosenProvider][0]??''));
+   if(!ready.length)return;
+   if(!ready.includes(modelById(model).provider)){
+    const fallback=models.find(item=>ready.includes(item.provider));
+    if(fallback){setModel(fallback.id);setEffort(fallback.defaultReasoning)}
+   }
   }).catch(error=>setNotice(provider.friendlyError(error)));
  },[]);
  useEffect(()=>{if(!notice)return;const timer=setTimeout(()=>setNotice(''),3000);return()=>clearTimeout(timer)},[notice]);
@@ -238,7 +244,7 @@ export default function CodeWorkspace({skills,skillList,connectors,memoryCards,m
 
  async function runTask(task:string,sessionValue:WorkSession,attached:string[]=[]){
   if(!task||agentBusy||busyLock.current)return;
-  if(!account){setAccountOpen(true);return}
+  if(!account){setNotice('Add an API key first. Open Code settings to save a Gemini, NVIDIA or Groq key.');setAccountOpen(true);return}
   if(!root){setNotice('Open a project folder first.');return}
   if(!files.length){setNotice('This project has no files yet. Open its folder.');return}
   busyLock.current=true;setAgentBusy(true);
@@ -409,7 +415,9 @@ export default function CodeWorkspace({skills,skillList,connectors,memoryCards,m
     {!session.messages.length?<div className="code-empty">
      <Code2 size={34}/>
      <h2>What should we build?</h2>
+     {!account&&<p className="code-empty-note">Add one API key to start. Code reads the project locally and sends one request per task.</p>}
      <div className="code-empty-actions">
+      {!account&&<button className="btn primary" onClick={()=>setAccountOpen(true)}><KeyRound size={14}/>Add API key</button>}
       <button className="btn" onClick={()=>{setPending({name:'',folder:'',entries:[]});setNewProjectOpen(true)}}><Plus size={14}/>New project</button>
       <button className="btn" onClick={()=>void openFolder()}><FolderOpen size={14}/>Open folder</button>
      </div>
@@ -450,7 +458,7 @@ export default function CodeWorkspace({skills,skillList,connectors,memoryCards,m
       <button type="button" className="composer-btn" onClick={()=>{setPending({name:'',folder:'',entries:[]});setNewProjectOpen(true)}}><Plus size={15}/>Project</button>
       <button type="button" className="composer-btn" aria-label="Add images" title="Add images" onClick={()=>imageInput.current?.click()}><ImageIcon size={15}/></button>
       <ModelMenu models={codeModels} model={model} effort={effort} left={quota.left} account={account} menuLabel="Code model"
-       onModel={id=>{const nextProvider=modelById(id).provider;setModel(id);setAccountProvider(nextProvider);setAccount(accountsByProvider[nextProvider][0]??'');setEffort(modelById(id).defaultReasoning)}} onEffort={setEffort} onAccounts={()=>setAccountOpen(true)} disabled={agentBusy}/>
+       onModel={id=>{setModel(id);setAccountProvider(modelById(id).provider);setEffort(modelById(id).defaultReasoning)}} onEffort={setEffort} onAccounts={()=>setAccountOpen(true)} disabled={agentBusy}/>
       <span style={{flex:1}}/>
       <label className="code-access" title="Permission for local file writes and builds">
        <ShieldCheck size={13}/>
@@ -460,7 +468,7 @@ export default function CodeWorkspace({skills,skillList,connectors,memoryCards,m
         <option value="full">Full access</option>
        </select>
       </label>
-      <button type={agentBusy?'button':'submit'} className="composer-send" aria-label={agentBusy?'Request running':'Send'} disabled={!agentBusy&&(!draft.trim()||!root)}>{agentBusy?<LoaderCircle size={15} className="loader"/>:<ArrowUp size={17}/>}</button>
+      <button type={agentBusy?'button':'submit'} className="composer-send" aria-label={agentBusy?'Request running':'Send request'} aria-busy={agentBusy} disabled={agentBusy||!draft.trim()||!root}>{agentBusy?<LoaderCircle size={15} className="loader"/>:<ArrowUp size={17}/>}</button>
      </div>
     </form>
    </div>
@@ -514,9 +522,9 @@ export default function CodeWorkspace({skills,skillList,connectors,memoryCards,m
      <small>{memoryEnabled?'Memory cards and code preferences are added to every Code request.':'Memory is off for Code. Turn it on in Settings → Memory.'}</small>
     </div>
     <AccountPanel providerId={accountProvider} accounts={accounts} selected={account} model={modelsOf(accountProvider)[0]?.id??model}
-     onProvider={next=>{setAccountProvider(next);setAccount(accountsByProvider[next][0]??'')}}
-     onSelect={setAccount}
-     onAccountsChange={list=>{setAccountsByProvider(old=>({...old,[accountProvider]:list}));if(!list.includes(account))setAccount(list[0]??'')}}/>
+     onProvider={setAccountProvider}
+     onSelect={setAccountChoice}
+     onAccountsChange={list=>{setAccountsByProvider(old=>({...old,[accountProvider]:list}));if(!list.includes(accountChoice))setAccountChoice(list[0]??'')}}/>
     <div className="dialog-actions"><button className="btn" onClick={()=>setAccountOpen(false)}>Close</button></div>
    </section>
   </div>}

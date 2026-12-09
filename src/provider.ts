@@ -89,10 +89,12 @@ function localKey(provider:Provider,account:string):string{
 }
 
 export const listAccounts=async(provider:Provider):Promise<string[]>=>provider==='gemini'&&native?invoke<string[]>('list_gemini_accounts'):Promise.resolve(localList(provider).sort());
-export const saveAccount=async(provider:Provider,name:string,apiKey:string)=>{
+export type KeyStore='keyring'|'local'|'device';
+export const saveAccount=async(provider:Provider,name:string,apiKey:string):Promise<KeyStore>=>{
   const account=accountName(name);const key=validateKey(apiKey);
-  if(provider==='gemini'&&native)return invoke<void>('save_gemini_account',{name:account,apiKey:key});
+  if(provider==='gemini'&&native){const store=await invoke<string>('save_gemini_account',{name:account,apiKey:key});return store==='keyring'?'keyring':'local'}
   localSave(provider,account,key);
+  return 'device';
 };
 export const deleteAccount=async(provider:Provider,name:string)=>{
   const account=accountName(name);
@@ -275,14 +277,17 @@ function autoToolList(prompt:string){
  return tools;
 }
 
-export const testKey=async(provider:Provider,account:string,model:string)=>{
+export const testKey=async(provider:Provider,account:string,model:string):Promise<{model:string;success:boolean;note?:string}>=>{
  if(provider==='gemini')return testGeminiKey(account,model);
  const base=openAIBase(provider);
  const response=await fetch(base+'/models',{headers:{Authorization:'Bearer '+localKey(provider,account)}});
  if(!response.ok)throw Error(`${providerLabel(provider)} API error (${response.status}): ${(await response.text()).slice(0,300)}`);
  const data=await response.json() as {data?:{id:string}[]};
- if(!data.data?.some(item=>item.id===model))throw Error(`This key cannot see ${modelById(model).name}.`);
- return {model,success:true};
+ /* A listed model is a bonus, not a condition: model names change often and
+    the key can still be valid for a model the list does not show. */
+ const listed=(data.data??[]).map(item=>item.id);
+ const note=listed.length&&!listed.includes(model)?'the key works, but this model is not in its model list.':undefined;
+ return {model,success:true,note};
 };
 export const testGeminiKey=async(account:string,model:string)=>{
  if(native)return invoke<{model:string;success:boolean}>('test_gemini_key',{account,model});

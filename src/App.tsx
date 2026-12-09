@@ -52,8 +52,18 @@ function Toggle({label,on,onChange}:{label:string;on:boolean;onChange:()=>void})
 /* Small pill switch for Chat and Code. The thumb slides to the fixed slot of
    the picked side, so it never leaves the track. */
 function ModeSwitch({mode,onChange,className=''}:{mode:'Chat'|'Code';onChange:(mode:'Chat'|'Code')=>void;className?:string}){
+ /* The pill is drawn again when the mode changes, because it lives in the
+    header of the mode it serves. It starts on the side of the old mode and
+    slides to the new one, so the highlight always moves instead of blinking. */
+ const [slid,setSlid]=useState(false);
+ useEffect(()=>{
+  let second=0;
+  const first=requestAnimationFrame(()=>{second=requestAnimationFrame(()=>setSlid(true))});
+  return()=>{cancelAnimationFrame(first);cancelAnimationFrame(second)};
+ },[]);
+ const right=slid?mode==='Code':mode!=='Code';
  return <div className={'mode-switch '+className} role="tablist" aria-label="Chat or Code">
-  <span className={'mode-thumb'+(mode==='Code'?' right':'')} aria-hidden="true"/>
+  <span className={'mode-thumb'+(right?' right':'')+(slid?'':' glide-in')} aria-hidden="true"/>
   <button type="button" role="tab" aria-selected={mode==='Chat'} className={mode==='Chat'?'active':''} onClick={()=>onChange('Chat')}><MessageSquare size={13}/><span>Chat</span></button>
   <button type="button" role="tab" aria-selected={mode==='Code'} className={mode==='Code'?'active':''} onClick={()=>onChange('Code')}><Terminal size={13}/><span>Code</span></button>
  </div>
@@ -127,6 +137,7 @@ function App(){
  const [page,setPage]=useState<Page>('chat');
  const [desktop,setDesktop]=useState(()=>matchMedia('(min-width: 900px)').matches);
  const [desktopMode,setDesktopMode]=useState<'Chat'|'Code'>(()=>load('mythic.desktopMode','Chat'));
+ const [slide,setSlide]=useState<'next'|'prev'>('next');
  const [desktopNav,setDesktopNav]=useState(true);
  const [keyboard,setKeyboard]=useState(false);
  const [focused,setFocused]=useState(false);
@@ -369,7 +380,10 @@ function App(){
   try{const transition=doc.startViewTransition(run);void transition?.finished?.catch(()=>{})}catch{run()}
  }
  function nav(p:Page){stop();softTransition(()=>{setPage(p);setDesktopMode('Chat');setDrawer(false);setSheet(null)})}
- function selectDesktopMode(m:'Chat'|'Code'){stop();setDesktopMode(m);setPage('chat');setDrawer(false);setSheet(null)}
+ function selectDesktopMode(m:'Chat'|'Code'){
+  if(m===desktopMode&&page==='chat')return;
+  stop();setSlide(m==='Code'?'next':'prev');setDesktopMode(m);setPage('chat');setDrawer(false);setSheet(null);
+ }
 
  const chatCategories:{id:SettingsCat;label:string;icon:React.ReactNode;terms:string}[]=[
   {id:'account',label:'Account',icon:<KeyRound size={15}/>,terms:'key gemini google ai studio nvidia groq inferx provider account'},
@@ -512,7 +526,7 @@ function App(){
   </>;
   return <>
    <h2 className="settings-title">About</h2>
-   <div className="settings-version"><Mark size={26}/><span><strong>Mythos Code</strong><small>Version 1.1.0 · local runtime</small></span></div>
+   <div className="settings-version"><Mark size={26}/><span><strong>Mythos Code</strong><small>Version 1.1.1 · local runtime</small></span></div>
    <div className="set-group">
     <div className="set-row"><span><strong>Providers</strong><small>Gemini, NVIDIA, Groq</small></span><span className="badge">{accounts.gemini.length+accounts.nvidia.length+accounts.groq.length} keys</span></div>
     <div className="set-row"><span><strong>Requests</strong><small>One model request per message</small></span><span className="badge">Local</span></div>
@@ -536,7 +550,7 @@ function App(){
  const showChat=page==='chat'&&desktopMode==='Chat';
  const codeView=<CodeWorkspace modeSwitch={<ModeSwitch mode="Code" onChange={selectDesktopMode} className="code-mode-switch"/>} notifications={prefs.replyNotifications} skillList={allSkills} connectors={connectors} memoryCards={prefs.codeMemoryEnabled?memoryCards:[]} memoryEnabled={prefs.codeMemoryEnabled} codeMemory={prefs.codeMemory} outputLength={prefs.outputLength} skills={allSkills.filter(s=>s.enabled!==false).map(s=>s.body).join('\n\n')}/>;
 
- return <div className={'app '+(prefs.motion&&!reduceMotion?'':'no-motion')+(keyboard?' keyboard-open':'')} data-theme={prefs.theme.toLowerCase()} data-tone={tone.toLowerCase()} data-font={prefs.fontFamily.toLowerCase()} style={{'--chat-font':prefs.fontSize+'px'} as React.CSSProperties}>
+ return <div className={'app '+(prefs.motion&&!reduceMotion?'':'no-motion')+(keyboard?' keyboard-open':'')} data-slide={slide} data-theme={prefs.theme.toLowerCase()} data-tone={tone.toLowerCase()} data-font={prefs.fontFamily.toLowerCase()} style={{'--chat-font':prefs.fontSize+'px'} as React.CSSProperties}>
   {provider.native&&<TitleBar/>}
   <div className="app-body">
    {desktop?<>
@@ -606,13 +620,13 @@ function App(){
            </section>:desktopMode==='Code'?codeView:renderPage()}
     </main>
    </>:<>
-    <header className="mobile-top">
+    {desktopMode==='Chat'&&<header className="mobile-top">
      <IconBtn label="Open navigation" onClick={()=>setDrawer(true)}><Menu size={19}/></IconBtn>
      <ModeSwitch mode={desktopMode} onChange={selectDesktopMode}/>
      <IconBtn label="New chat" onClick={()=>newChat()}><SquarePen size={18}/></IconBtn>
-    </header>
-    {drawer&&<button className="mobile-scrim" aria-label="Close navigation" onClick={()=>setDrawer(false)}/>}
-    <Sidebar mobile ctx={sidebarCtx}/>
+    </header>}
+    {desktopMode==='Chat'&&drawer&&<button className="mobile-scrim" aria-label="Close navigation" onClick={()=>setDrawer(false)}/>}
+    {desktopMode==='Chat'&&<Sidebar mobile ctx={sidebarCtx}/>}
     <main className="main">{showChat?<section className="chat-view">
       <main className="thread" ref={scrollRef} onScroll={onScroll}>
        {!messages.length?<div className="thread-empty"><Mark size={38}/><h2>What should we build?</h2></div>

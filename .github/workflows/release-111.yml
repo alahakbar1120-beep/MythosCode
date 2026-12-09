@@ -1,10 +1,10 @@
-name: Mythos Code 1.1.0 release
+name: Mythos Code 1.1.1 release
 on:
   workflow_dispatch:
   push:
     branches: [master, main, 'mythos-code/**']
     paths:
-      - '.github/workflows/release-110.yml'
+      - '.github/workflows/release-111.yml'
       - 'src/**'
       - 'src-tauri/**'
       - 'assets/**'
@@ -14,7 +14,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: mythos-code-release-110
+  group: mythos-code-release-111
   cancel-in-progress: false
 jobs:
   build-windows:
@@ -46,15 +46,15 @@ jobs:
           if (-not $installer) { throw "NSIS installer was not produced." }
           if (-not (Test-Path $app)) { throw "Application executable was not produced." }
           New-Item -ItemType Directory -Force -Path release | Out-Null
-          Copy-Item $installer.FullName "release/Mythos-Code-1.1.0-Setup.exe"
-          Copy-Item $app "release/Mythos-Code-1.1.0.exe"
-          Get-FileHash "release/Mythos-Code-1.1.0-Setup.exe", "release/Mythos-Code-1.1.0.exe" -Algorithm SHA256 |
+          Copy-Item $installer.FullName "release/Mythos-Code-1.1.1-Setup.exe"
+          Copy-Item $app "release/Mythos-Code-1.1.1.exe"
+          Get-FileHash "release/Mythos-Code-1.1.1-Setup.exe", "release/Mythos-Code-1.1.1.exe" -Algorithm SHA256 |
             ForEach-Object { "$($_.Hash.ToLower())  $([System.IO.Path]::GetFileName($_.Path))" } |
             Set-Content "release/SHA256SUMS.txt"
           Get-ChildItem release | Select-Object Name, Length
       - uses: actions/upload-artifact@v4
         with:
-          name: Mythos-Code-1.1.0-Windows-x64
+          name: Mythos-Code-1.1.1-Windows-x64
           path: release/*
           if-no-files-found: error
           retention-days: 30
@@ -66,7 +66,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: Mythos-Code-1.1.0-Windows-x64
+          name: Mythos-Code-1.1.1-Windows-x64
           path: release
       - name: Publish GitHub Release
         env:
@@ -75,11 +75,21 @@ jobs:
           BUILD_SHA: ${{ github.sha }}
         run: |
           set -euo pipefail
-          test -s release/Mythos-Code-1.1.0-Setup.exe
-          test -s release/Mythos-Code-1.1.0.exe
+          test -s release/Mythos-Code-1.1.1-Setup.exe
+          test -s release/Mythos-Code-1.1.1.exe
           test -s release/SHA256SUMS.txt
-          gh release create v1.1.0 release/* \
+          gh release create v1.1.1 release/* \
             --target "$BUILD_SHA" \
-            --title "Mythos Code 1.1.0" \
-            --notes "Mythos Code 1.1.0 for Windows x64: NSIS installer, portable executable and SHA-256 checksums. Changes: new Chat/Code switch in the header, no bottom navigation, sidebar and mode animations, one shared memory with separate Chat and Code switches in Settings, InferX provider removed, Code header now shows tokens, New chat and Settings, and the permission mode moved to the right side of the Code input bar. CI runs frontend tests, the TypeScript/Vite build, Rust tests and the NSIS build before publishing. The installer is unsigned, so Windows may show a SmartScreen warning. Add your own Google Gemini API key in Code settings."
-          gh release view v1.1.0 --json url,assets
+            --title "Mythos Code 1.1.1" \
+            --notes "Mythos Code 1.1.1 for Windows x64: NSIS installer, portable executable and SHA-256 checksums.
+
+          Fixes and changes:
+          - Gemini keys now save for real. The build had no Windows credential store feature, so a saved key was lost at restart. Keys now go to the Windows credential store, are read back after the save, and fall back to one local copy when the store is not available.
+          - NVIDIA and Groq keys are checked the same way. A valid key no longer fails a test because its model list does not show the model.
+          - Code now accepts Gemini, NVIDIA and Groq keys. Each model always uses a key of its own provider.
+          - Chat to Code and Code to Chat slide like a page turn, and the mode pill glides to the new side instead of blinking.
+          - Text selection is limited to messages, code, keys and inputs. Buttons and chrome no longer take a selection.
+          - Small and short windows keep the header controls in view.
+
+          The installer is unsigned, so Windows may show a SmartScreen warning."
+          gh release view v1.1.1 --json url,assets

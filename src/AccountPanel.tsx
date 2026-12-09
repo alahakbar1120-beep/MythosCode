@@ -37,10 +37,10 @@ export default function AccountPanel({
     if (!canAdd) return;
     setBusy('add'); setStatus(null);
     try {
-      await provider.saveAccount(providerId, cleanName, cleanKey);
+      const store = await provider.saveAccount(providerId, cleanName, cleanKey);
       setKey(''); setName(''); setReveal(false);
       await refresh(); onSelect(cleanName);
-      setStatus({ kind: 'ok', text: providerId === 'gemini' && provider.native ? 'Key saved in the Windows credential store.' : 'Key saved on this device.' });
+      setStatus({ kind: 'ok', text: store === 'keyring' ? 'Key saved in the Windows credential store.' : store === 'local' ? 'Key saved on this device. Windows did not accept the credential store, so Mythos keeps one local copy.' : 'Key saved on this device.' });
     } catch (e) {
       setStatus({ kind: 'error', text: provider.friendlyError(e) });
     } finally { setBusy(''); }
@@ -50,7 +50,7 @@ export default function AccountPanel({
     setBusy('test:' + account); setStatus(null);
     try {
       const result = await provider.testKey(providerId, account, testModel);
-      setStatus({ kind: 'ok', text: `${account} works · ${result.model}` });
+      setStatus({ kind: 'ok', text: result.note ? `${account} works · ${result.note}` : `${account} works · ${result.model}` });
     } catch (e) {
       setStatus({ kind: 'error', text: provider.friendlyError(e) });
     } finally { setBusy(''); }

@@ -2,6 +2,7 @@ mod workspace;
 mod connectors;
 mod skills;
 mod gemini;
+mod keys;
 use std::collections::VecDeque;
 use std::sync::{atomic::AtomicBool, Mutex};
 use serde_json::Value;
