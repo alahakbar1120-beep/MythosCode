@@ -26,9 +26,9 @@ type Page='chat'|'settings';
 type SettingsCat='account'|'appearance'|'conversation'|'personalization'|'code'|'skills'|'connectors'|'memory'|'notifications'|'data'|'about';
 type Message={id:string;role:'user'|'assistant';text:string;files?:string[];images?:string[];demo?:boolean;interrupted?:boolean;artifact?:boolean;artifactHTML?:string;attachmentText?:string;error?:string;modelLabel?:string;receiving?:boolean};
 type Chat={id:string;title:string;messages:Message[]};
-type Prefs={theme:Theme;tone:Tone;motion:boolean;providerAccounts:Record<Provider,string>;chatModel:string;chatEffort:string;outputLength:number;contextWindow:number;fontSize:number;enterSend:boolean;autoScroll:boolean;instructions:string;chatMemory:string;codeMemory:string;chatMemoryEnabled:boolean;codeMemoryEnabled:boolean;backgroundReplies:boolean;replyNotifications:boolean;hapticCompletion:boolean;fontFamily:FontChoice;personalStyle:string;personalFriendliness:string;personalEnthusiasm:string;personalEmoji:string;personalVisual:string;personalHeadings:string};
+type Prefs={theme:Theme;tone:Tone;motion:boolean;providerAccounts:Record<Provider,string>;chatModel:string;chatEffort:string;outputLength:number;contextWindow:number;fontSize:number;enterSend:boolean;autoScroll:boolean;instructions:string;chatMemory:string;codeMemory:string;chatMemoryEnabled:boolean;codeMemoryEnabled:boolean;backgroundReplies:boolean;replyNotifications:boolean;hapticCompletion:boolean;fontFamily:FontChoice;personalStyle:string;personalFriendliness:string;personalEnthusiasm:string;personalEmoji:string;personalVisual:string;personalHeadings:string;uiScale:number};
 
-const defaultPrefs:Prefs={theme:'Graphite',tone:'Dark',motion:true,providerAccounts:{gemini:'',nvidia:'',groq:''},chatModel:'gemini-3.8-flash',chatEffort:'Medium',outputLength:16384,contextWindow:256000,fontSize:16,enterSend:false,autoScroll:true,instructions:'',chatMemory:'',codeMemory:'',chatMemoryEnabled:true,codeMemoryEnabled:true, backgroundReplies:true,replyNotifications:false,hapticCompletion:false,fontFamily:'System',personalStyle:'Default',personalFriendliness:'Default',personalEnthusiasm:'Default',personalEmoji:'Sometimes',personalVisual:'Standard',personalHeadings:'Default'};
+const defaultPrefs:Prefs={theme:'Graphite',tone:'Dark',motion:true,providerAccounts:{gemini:'',nvidia:'',groq:''},chatModel:'gemini-3.8-flash',chatEffort:'Medium',outputLength:16384,contextWindow:256000,fontSize:16,enterSend:false,autoScroll:true,instructions:'',chatMemory:'',codeMemory:'',chatMemoryEnabled:true,codeMemoryEnabled:true, backgroundReplies:true,replyNotifications:false,hapticCompletion:false,fontFamily:'System',personalStyle:'Default',personalFriendliness:'Default',personalEnthusiasm:'Default',personalEmoji:'Sometimes',personalVisual:'Standard',personalHeadings:'Default',uiScale:100};
 const uid=()=>globalThis.crypto?.randomUUID?.()??Math.random().toString(36).slice(2);
 const formatTokens=(value:number)=>value>=1_000_000?(value/1_000_000).toFixed(1)+'M':value>=1000?(value/1000).toFixed(value>=10000?0:1)+'K':String(value);
 function load<T,>(key:string,fallback:T):T{try{const v=localStorage.getItem(key);return v?JSON.parse(v) as T:fallback}catch{return fallback}}
@@ -103,7 +103,7 @@ function App(){
   const accounts={gemini:legacy.gemini??'',nvidia:legacy.nvidia??'',groq:legacy.groq??''};
   const rawFont=String((stored as {fontFamily?:string}).fontFamily??'');
   const font=rawFont==='PT Serif'?'Serif':rawFont==='JetBrains Mono'?'Mono':'System';
-  return {...defaultPrefs,...stored,theme:migrateTheme(stored.theme),tone:stored.tone??defaultPrefs.tone,providerAccounts:accounts,fontFamily:font as FontChoice};
+  return {...defaultPrefs,...stored,theme:migrateTheme(stored.theme),tone:stored.tone??defaultPrefs.tone,providerAccounts:accounts,fontFamily:font as FontChoice,uiScale:stored.uiScale??defaultPrefs.uiScale};
  });
  const [accounts,setAccounts]=useState<Record<Provider,string[]>>({gemini:[],nvidia:[],groq:[]});
  const [accountProvider,setAccountProvider]=useState<Provider>('gemini');
@@ -214,6 +214,7 @@ function App(){
  useEffect(()=>{folderInput.current?.setAttribute('webkitdirectory','');folderInput.current?.setAttribute('directory','')},[]);
  useEffect(()=>{if(!provider.native)return;void refreshDiskSkills();const timer=window.setInterval(()=>void refreshDiskSkills(),2500);return()=>window.clearInterval(timer)},[]);
  useEffect(()=>{const m=matchMedia('(prefers-color-scheme: dark)');const fn=()=>setSystemDark(m.matches);m.addEventListener('change',fn);return()=>m.removeEventListener('change',fn)},[]);
+ useEffect(()=>{document.documentElement.style.setProperty('--ui-scale',String((prefs.uiScale||100)/100));document.body.style.zoom=String((prefs.uiScale||100)/100)},[prefs.uiScale]);
  useEffect(()=>{document.documentElement.style.colorScheme=tone.toLowerCase();const bg=getComputedStyle(document.querySelector('.app')!).getPropertyValue('--bg').trim();document.querySelector('meta[name=theme-color]')?.setAttribute('content',bg)},[tone,prefs.theme]);
  useEffect(()=>{following.current=true;setShowJump(false);const frame=requestAnimationFrame(()=>{const el=scrollRef.current;if(el)el.scrollTop=el.scrollHeight});return()=>cancelAnimationFrame(frame)},[active,page]);
  useEffect(()=>{if(page==='chat'&&prefs.autoScroll&&following.current){const el=scrollRef.current;if(el)el.scrollTop=el.scrollHeight}},[messages.length,busy,page,active,prefs.autoScroll,messages.at(-1)?.text.length]);
@@ -445,6 +446,9 @@ function App(){
     <div className="set-row"><span><strong>Text size</strong><small>Message text</small></span>
      <div className="range"><input type="range" min={14} max={22} value={prefs.fontSize} aria-label="Text size" onChange={e=>patch({fontSize:Number(e.target.value)})}/><output>{prefs.fontSize}px</output></div>
     </div>
+    <div className="set-row"><span><strong>Interface scale</strong><small>Overall UI size</small></span>
+     <div className="seg">{([80,90,100,110,120] as number[]).map(value=><button key={value} className={prefs.uiScale===value?'picked':''} onClick={()=>patch({uiScale:value})} title={value+'% of the default interface size'}>{value}%</button>)}</div>
+    </div>
     <div className="set-row"><span><strong>Animations</strong><small>Transitions and motion</small></span><Toggle label="Animations" on={prefs.motion} onChange={()=>patch({motion:!prefs.motion})}/></div>
     <div className="set-row"><span><strong>Sidebar</strong><small>Show the navigation column</small></span><Toggle label="Sidebar" on={desktopNav} onChange={()=>setDesktopNav(v=>!v)}/></div>
     
@@ -471,22 +475,22 @@ function App(){
    <h2 className="settings-title">Personalization</h2>
    <div className="set-group">
     <div className="set-row"><span><strong>Base style and tone</strong><small>Overall tone of answers</small></span>
-     <div className="seg">{(['Default','Professional','Friendly','Concise','Detailed'] as string[]).map(v=><button key={v} className={prefs.personalStyle===v?'picked':''} onClick={()=>patch({personalStyle:v})}>{v}</button>)}</div>
+     <div className="seg">{(['Default','Professional','Friendly','Concise','Detailed'] as string[]).map(v=><button key={v} className={prefs.personalStyle===v?'picked':''} title={{Default:'Balanced default tone.',Professional:'Formal and task-focused.',Friendly:'Warm and approachable.',Concise:'Short and direct.',Detailed:'Thorough with examples.'}[v]} onClick={()=>patch({personalStyle:v})}>{v}</button>)}</div>
     </div>
     <div className="set-row"><span><strong>Friendliness</strong><small>How friendly answers are</small></span>
-     <div className="seg">{(['Less','Default','More'] as string[]).map(v=><button key={v} className={prefs.personalFriendliness===v?'picked':''} onClick={()=>patch({personalFriendliness:v})}>{v}</button>)}</div>
+     <div className="seg">{(['Less','Default','More'] as string[]).map(v=><button key={v} className={prefs.personalFriendliness===v?'picked':''} title={{Less:'Reserved and neutral.',Default:'Balanced friendliness.',More:'Warm and encouraging.'}[v]} onClick={()=>patch({personalFriendliness:v})}>{v}</button>)}</div>
     </div>
     <div className="set-row"><span><strong>Enthusiasm</strong><small>How lively answers are</small></span>
-     <div className="seg">{(['Less','Default','More'] as string[]).map(v=><button key={v} className={prefs.personalEnthusiasm===v?'picked':''} onClick={()=>patch({personalEnthusiasm:v})}>{v}</button>)}</div>
+     <div className="seg">{(['Less','Default','More'] as string[]).map(v=><button key={v} className={prefs.personalEnthusiasm===v?'picked':''} title={{Less:'Calm and restrained.',Default:'Balanced energy.',More:'Energetic and upbeat.'}[v]} onClick={()=>patch({personalEnthusiasm:v})}>{v}</button>)}</div>
     </div>
     <div className="set-row"><span><strong>Emoji</strong><small>How often to use emoji</small></span>
-     <div className="seg">{(['Never','Sometimes','Often'] as string[]).map(v=><button key={v} className={prefs.personalEmoji===v?'picked':''} onClick={()=>patch({personalEmoji:v})}>{v}</button>)}</div>
+     <div className="seg">{(['Never','Sometimes','Often'] as string[]).map(v=><button key={v} className={prefs.personalEmoji===v?'picked':''} title={{Never:'No emoji.',Sometimes:'Emoji only when helpful.',Often:'Emoji used freely.'}[v]} onClick={()=>patch({personalEmoji:v})}>{v}</button>)}</div>
     </div>
     <div className="set-row"><span><strong>Visual answers</strong><small>Standard or more visual and interactive content</small></span>
-     <div className="seg">{(['Standard','Visual'] as string[]).map(v=><button key={v} className={prefs.personalVisual===v?'picked':''} onClick={()=>patch({personalVisual:v})}>{v}</button>)}</div>
+     <div className="seg">{(['Standard','Visual'] as string[]).map(v=><button key={v} className={prefs.personalVisual===v?'picked':''} title={{Standard:'Text-first answers.',Visual:'More diagrams, tables and interactive blocks.'}[v]} onClick={()=>patch({personalVisual:v})}>{v}</button>)}</div>
     </div>
     <div className="set-row"><span><strong>Headings and lists</strong><small>How often to use headings and lists</small></span>
-     <div className="seg">{(['Less','Default','More'] as string[]).map(v=><button key={v} className={prefs.personalHeadings===v?'picked':''} onClick={()=>patch({personalHeadings:v})}>{v}</button>)}</div>
+     <div className="seg">{(['Less','Default','More'] as string[]).map(v=><button key={v} className={prefs.personalHeadings===v?'picked':''} title={{Less:'Plain paragraphs.',Default:'Balanced structure.',More:'Frequent headings and lists.'}[v]} onClick={()=>patch({personalHeadings:v})}>{v}</button>)}</div>
     </div>
    </div>
   </>;
