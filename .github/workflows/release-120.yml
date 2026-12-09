@@ -1,0 +1,99 @@
+name: Mythos Code 1.2.0 release
+on:
+  workflow_dispatch:
+  push:
+    branches: [master, main, 'mythos-code/**']
+    paths:
+      - '.github/workflows/release-120.yml'
+      - 'src/**'
+      - 'src-tauri/**'
+      - 'assets/**'
+      - 'package.json'
+      - 'package-lock.json'
+      - 'README-MYTHOS.md'
+permissions:
+  contents: read
+concurrency:
+  group: mythos-code-release-120
+  cancel-in-progress: false
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+      - name: Run frontend tests
+        run: npm test
+      - name: Build frontend
+        run: npm run build
+      - name: Generate native icons
+        run: npm run tauri -- icon assets/icon.svg
+      - name: Run native tests
+        run: cargo test --manifest-path src-tauri/Cargo.toml --lib
+      - name: Build Windows installer
+        run: npm run tauri -- build --bundles nsis
+      - name: Verify and stage release files
+        shell: pwsh
+        run: |
+          $installer = Get-ChildItem "src-tauri/target/release/bundle/nsis" -Filter "*.exe" -File | Select-Object -First 1
+          $app = "src-tauri/target/release/mythic-ai.exe"
+          if (-not $installer) { throw "NSIS installer was not produced." }
+          if (-not (Test-Path $app)) { throw "Application executable was not produced." }
+          New-Item -ItemType Directory -Force -Path release | Out-Null
+          Copy-Item $installer.FullName "release/Mythos-Code-1.2.0-Setup.exe"
+          Copy-Item $app "release/Mythos-Code-1.2.0.exe"
+          Get-FileHash "release/Mythos-Code-1.2.0-Setup.exe", "release/Mythos-Code-1.2.0.exe" -Algorithm SHA256 |
+            ForEach-Object { "$($_.Hash.ToLower())  $([System.IO.Path]::GetFileName($_.Path))" } |
+            Set-Content "release/SHA256SUMS.txt"
+          Get-ChildItem release | Select-Object Name, Length
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Mythos-Code-1.2.0-Windows-x64
+          path: release/*
+          if-no-files-found: error
+          retention-days: 30
+  publish:
+    needs: [build-windows]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: Mythos-Code-1.2.0-Windows-x64
+          path: release
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          BUILD_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          test -s release/Mythos-Code-1.2.0-Setup.exe
+          test -s release/Mythos-Code-1.2.0.exe
+          test -s release/SHA256SUMS.txt
+          gh release create v1.2.0 release/* \
+            --target "$BUILD_SHA" \
+            --title "Mythos Code 1.2.0" \
+            --notes "Mythos Code 1.2.0 for Windows x64: NSIS installer, portable executable and SHA-256 checksums.
+
+          Fixes and changes:
+          - NVIDIA keys now reach the provider: requests go through the desktop bridge to avoid CORS limits.
+          - Gemini code mode no longer fails with HTTP 400: XHigh is sent as HIGH.
+          - Empty project folders are supported in Chat and Code.
+          - API key test has a timeout and no longer hangs.
+          - Error text can be selected and copied.
+          - Personalization settings: style, friendliness, enthusiasm, emoji, visual answers, headings and lists.
+          - UI scale setting: 80, 90, 100, 110 and 120 percent.
+          - Hover tips explain each personalization choice.
+          - Reduced motion, focus outlines and empty states are improved.
+          - Code mode keeps one model request per send and runs local builds without extra requests.
+
+          The installer is unsigned, so Windows may show a SmartScreen warning."
+          gh release view v1.2.0 --json url,assets
