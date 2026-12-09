@@ -55,9 +55,9 @@ function loadProjects():Project[]{
  return [];
 }
 
-export default function CodeWorkspace({skills,skillList,connectors,memoryCards,memoryEnabled,codeMemory,outputLength,modeSwitch}:{
+export default function CodeWorkspace({skills,skillList,connectors,memoryCards,memoryEnabled,codeMemory,outputLength,modeSwitch,onOpenSettings,personalization}:{
  skills:string;skillList:Skill[];connectors:Connector[];memoryCards:MemoryCard[];memoryEnabled:boolean;notifications:boolean;
- codeMemory:string;outputLength:number;modeSwitch?:React.ReactNode;
+ codeMemory:string;outputLength:number;modeSwitch?:React.ReactNode;onOpenSettings?:()=>void;personalization?:string;
 }){
  const [projects,setProjects]=useState<Project[]>(loadProjects);
  const [sessions,setSessions]=useState<WorkSession[]>(()=>{try{const list=normalizeSessions(JSON.parse(localStorage.getItem('mythic.code.sessions')||'[]'));return list.length?list:[{id:uid(),title:'New chat',messages:[],updated:Date.now()}]}catch{return [{id:uid(),title:'New chat',messages:[],updated:Date.now()}]}});
@@ -198,7 +198,7 @@ export default function CodeWorkspace({skills,skillList,connectors,memoryCards,m
   if(!name)return;
   const native=!!pending.folder;
   setProjects(old=>old.some(item=>item.name===name)?old:[...old,{id:uid(),name,native}]);
-  setRoot(native?pending.folder:pending.entries.length?name:'');
+  setRoot(native?pending.folder:name);
   setNativeRoot(native);
   setFiles(native?files:pending.entries);
   const next:WorkSession={id:uid(),title:'New chat',project:name,messages:[],updated:Date.now(),status:'idle'};
@@ -214,11 +214,22 @@ export default function CodeWorkspace({skills,skillList,connectors,memoryCards,m
   setLoading(true);
   try{
    const picks=await droppedFiles(event.dataTransfer);
-   if(!picks.length)throw Error('No files in the drop.');
+   const dirEntry=(Array.from(event.dataTransfer.items) as any[]).map(item=>item?.webkitGetAsEntry?.()).find((entry:any)=>entry?.isDirectory);
+   if(!picks.length&&!dirEntry)throw Error('No files in the drop.');
+   if(dirEntry&&!picks.length){
+    const folderName=dirEntry.name||'Dropped project';
+    setPending(value=>({name:value.name||folderName,folder:'',entries:[]}));
+    setNotice('Empty folder: '+folderName);
+    return;
+   }
    const {entries,skipped}=await readPicked(picks as PickedFile[]);
-   if(!entries.length)throw Error('No supported text files in the drop.');
-   const folderName=picks[0]?.path.split('/')[0]||'Dropped project';
-   setPending(value=>({name:value.name||folderName,folder:'',entries:entries.map(entry=>({path:entry.path,text:entry.text}))}));
+   const fallbackName=picks[0]?.path.split('/')[0]||'Dropped project';
+   if(!entries.length){
+    setPending(value=>({name:value.name||fallbackName,folder:'',entries:[]}));
+    setNotice('No supported text files · empty project');
+    return;
+   }
+   setPending(value=>({name:value.name||fallbackName,folder:'',entries:entries.map(entry=>({path:entry.path,text:entry.text}))}));
    setNotice(entries.length+' files · '+(skipped?skipped+' skipped':'ready'));
   }catch(error){setNotice(String(error))}
   finally{setLoading(false)}
@@ -246,7 +257,6 @@ export default function CodeWorkspace({skills,skillList,connectors,memoryCards,m
   if(!task||agentBusy||busyLock.current)return;
   if(!account){setNotice('Add an API key first. Open Code settings to save a Gemini, NVIDIA or Groq key.');setAccountOpen(true);return}
   if(!root){setNotice('Open a project folder first.');return}
-  if(!files.length){setNotice('This project has no files yet. Open its folder.');return}
   busyLock.current=true;setAgentBusy(true);
   patchSession(sessionValue.id,value=>({...value,status:'working'}));
   const answer:CodeMessage={id:uid(),role:'assistant',text:'',status:'working'};
@@ -281,7 +291,7 @@ export default function CodeWorkspace({skills,skillList,connectors,memoryCards,m
     'Return a concise message, a refreshed project summary and only the necessary file changes.'
    ].filter(Boolean).join('\n\n');
 
-   const response=await provider.generateCode(uid(),modelProvider,account,model,effort,prompt,buildCodeSystemPrompt(policy,false,''),attached,outputLength);
+   const response=await provider.generateCode(uid(),modelProvider,account,model,effort,prompt,buildCodeSystemPrompt(policy,false,personalization||''),attached,outputLength);
    const result=response.result;
    const changes:Change[]=(Array.isArray(result.changes)?result.changes:[]).map(change=>{
     const path=String(change.path??'');
@@ -408,7 +418,7 @@ export default function CodeWorkspace({skills,skillList,connectors,memoryCards,m
     {lastPaths.length>0&&<button className="composer-btn" onClick={()=>void undoLast()} disabled={agentBusy}>Undo</button>}
     <span className="chat-tokens" title='Tokens in this Code chat'>{formatTokens(chatTokens([...session.messages]))} tokens</span>
     <button className="icon-sm" aria-label="New chat" title="New chat" onClick={()=>startSession(root||undefined)}><SquarePen size={16}/></button>
-    <button className="icon-sm" aria-label="Code settings" title="Code settings" onClick={()=>setAccountOpen(true)}><Settings size={16}/></button>
+    <button className="icon-sm" aria-label="Settings" title="Settings" onClick={()=>{if(onOpenSettings)onOpenSettings();else setAccountOpen(true)}}><Settings size={16}/></button>
    </header>
 
    <div className="code-thread" ref={scrollRef}>
@@ -423,8 +433,8 @@ export default function CodeWorkspace({skills,skillList,connectors,memoryCards,m
      </div>
     </div>:<div className="code-thread-inner">
      {session.messages.map(message=>message.role==='user'
-      ?<article className="msg msg-user" key={message.id}>{!!message.images?.length&&<div className="msg-images">{message.images.map((src,i)=><img key={i} src={src} alt="Attached image" loading="lazy"/>)}</div>}{message.text}</article>
-      :<article className="msg msg-ai" key={message.id}>
+      ?<article className="msg msg-user" key={message.id} onClick={event=>{if(window.getSelection()?.toString())return;const target=event.target as HTMLElement;if(target.closest('.msg-body,pre,code,.rich-message'))return;void navigator.clipboard?.writeText(message.text).then(()=>setNotice('Copied to clipboard')).catch(()=>{})}}>{!!message.images?.length&&<div className="msg-images">{message.images.map((src,i)=><img key={i} src={src} alt="Attached image" loading="lazy"/>)}</div>}{message.text}</article>
+      :<article className="msg msg-ai" key={message.id} onClick={event=>{if(window.getSelection()?.toString())return;const target=event.target as HTMLElement;if(target.closest('.msg-body,pre,code,.rich-message,.diff-card,.build-card'))return;void navigator.clipboard?.writeText(message.text).then(()=>setNotice('Copied to clipboard')).catch(()=>{})}}>
        {message.status==='working'&&<div className="msg-status"><span className="dots"><i/><i/><i/></span>Working</div>}
        {message.text&&<div className="msg-body"><RichMessage text={message.text} streaming={message.status==='working'}/></div>}
        {message.error&&<p className="msg-error" role="alert">{message.error}</p>}

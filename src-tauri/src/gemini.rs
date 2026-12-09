@@ -98,7 +98,7 @@ pub async fn gemini_generate(app: AppHandle, state: State<'_,AppState>, request_
                         "propertyOrdering": ["id", "prompt", "options"]
                     }
                 },
-                "recommendedRecipe": {"type":"STRING","enum":["","npm_install","npm_build","npm_test","cargo_build","cargo_test","flutter_analyze","flutter_build_apk","godot_check","python_test","maven_build","maven_jar","gradle_apk","gradle_jar","tauri_windows","tauri_android"]},
+                "recommendedRecipe": {"type":"STRING"},
                 "changes": {
                     "type": "ARRAY",
                     "items": {
@@ -122,7 +122,7 @@ pub async fn gemini_generate(app: AppHandle, state: State<'_,AppState>, request_
         "Low" => Some("LOW"),
         "Medium" => Some("MEDIUM"),
         "High" => Some("HIGH"),
-        "XHigh" => Some("XHIGH"),
+        "XHigh" => Some("HIGH"),
         _ => None
     };
     if let Some(level) = thinking {

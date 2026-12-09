@@ -3,6 +3,7 @@ mod connectors;
 mod skills;
 mod gemini;
 mod keys;
+mod http_proxy;
 use std::collections::VecDeque;
 use std::sync::{atomic::AtomicBool, Mutex};
 use serde_json::Value;
@@ -30,7 +31,7 @@ pub fn run() {
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_background_service::init_with_service(|| ActiveService))
         .manage(AppState::default())
-        .invoke_handler(tauri::generate_handler![workspace::choose_workspace, workspace::set_policy, workspace::workspace_action, connectors::github_readme, skills::list_skills, skills::create_skill_file, skills::update_skill_file, skills::delete_skill_file, skills::open_skills_folder, gemini::list_gemini_accounts, gemini::save_gemini_account, gemini::delete_gemini_account, gemini::gemini_generate, gemini::gemini_chat, gemini::inspect_gemini_models, gemini::test_gemini_models, gemini::test_gemini_key])
+        .invoke_handler(tauri::generate_handler![workspace::choose_workspace, workspace::set_policy, workspace::workspace_action, connectors::github_readme, skills::list_skills, skills::create_skill_file, skills::update_skill_file, skills::delete_skill_file, skills::open_skills_folder, gemini::list_gemini_accounts, gemini::save_gemini_account, gemini::delete_gemini_account, gemini::gemini_generate, gemini::gemini_chat, gemini::inspect_gemini_models, gemini::test_gemini_models, gemini::test_gemini_key, http_proxy::http_fetch])
         .run(tauri::generate_context!())
         .expect("MythicAI runtime failed");
 }

@@ -187,12 +187,13 @@ export const generateCode=async(requestId:string,providerId:Provider,account:str
   max_tokens:Math.min(maxOutputTokens,definition.context)
  };
  const send=async(body:Record<string,unknown>)=>{
-  const result=await fetch(openAIBase(providerId)+'/chat/completions',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+localKey(providerId,account)},body:JSON.stringify(body)});
-  return {response:result,raw:await result.text()};
+  const {status,ok,raw}=await openAIRequest(providerId,openAIBase(providerId)+'/chat/completions',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+localKey(providerId,account)},body:JSON.stringify(body)});
+  return {response:{ok,status} as Response,raw,status};
  };
- let {response,raw}=await send({...base,reasoning_effort:effort.toLowerCase(),response_format:{type:'json_object'}});
- if(!response.ok&&response.status===400){({response,raw}=await send({...base,reasoning_effort:effort.toLowerCase()}))}
- if(!response.ok&&response.status===400){({response,raw}=await send(base))}
+ let sent=await send({...base,reasoning_effort:effort.toLowerCase(),response_format:{type:'json_object'}});
+ let {response,raw,status}=sent;
+ if(!response.ok&&status===400){sent=await send({...base,reasoning_effort:effort.toLowerCase()});({response,raw,status}=sent)}
+ if(!response.ok&&status===400){sent=await send(base);({response,raw,status}=sent)}
  if(!response.ok){
   let detail=`HTTP ${response.status}`;
   try{detail=(JSON.parse(raw) as {error?:{message?:string}}).error?.message||detail}catch{}
@@ -251,13 +252,13 @@ export const chat=(requestId:string,request:{
   :{reasoning_effort:effort.toLowerCase()};
  const baseBody={model,messages,temperature:settings.temperature,max_tokens:Math.min(settings.maxOutputTokens,definition.context)};
  const send=async(body:Record<string,unknown>)=>{
-  const response=await fetch(base+'/chat/completions',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+localKey(provider,account)},body:JSON.stringify(body)});
-  const raw=await response.text();
-  return {response,raw};
+  const {status,ok,raw}=await openAIRequest(provider,base+'/chat/completions',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+localKey(provider,account)},body:JSON.stringify(body)});
+  return {response:{ok,status} as Response,raw,status};
  };
- let {response,raw}=await send({...baseBody,...reasoning});
- if(!response.ok&&response.status===400&&/reasoning_effort|chat_template_kwargs|unrecognized|unknown|extra/i.test(raw)){
-  ({response,raw}=await send(baseBody));
+ let sent=await send({...baseBody,...reasoning});
+ let {response,raw,status}=sent;
+ if(!response.ok&&status===400&&/reasoning_effort|chat_template_kwargs|unrecognized|unknown|extra/i.test(raw)){
+  sent=await send(baseBody);({response,raw,status}=sent);
  }
  if(!response.ok){
   let detail=`HTTP ${response.status}`;
@@ -277,12 +278,22 @@ function autoToolList(prompt:string){
  return tools;
 }
 
+async function openAIRequest(provider:Provider,url:string,init:{method?:string;headers?:Record<string,string>;body?:string}):Promise<{status:number;ok:boolean;raw:string}>{
+ const headers=init.headers??{};
+ if(native){
+  const result=await invoke<{status:number;body:string}>('http_fetch',{request:{method:init.method??'GET',url,headers,body:init.body??null}});
+  return {status:result.status,ok:result.status>=200&&result.status<300,raw:result.body};
+ }
+ const response=await fetch(url,{method:init.method??'GET',headers,body:init.body});
+ return {status:response.status,ok:response.ok,raw:await response.text()};
+}
 export const testKey=async(provider:Provider,account:string,model:string):Promise<{model:string;success:boolean;note?:string}>=>{
  if(provider==='gemini')return testGeminiKey(account,model);
  const base=openAIBase(provider);
- const response=await fetch(base+'/models',{headers:{Authorization:'Bearer '+localKey(provider,account)}});
- if(!response.ok)throw Error(`${providerLabel(provider)} API error (${response.status}): ${(await response.text()).slice(0,300)}`);
- const data=await response.json() as {data?:{id:string}[]};
+ const {status,ok,raw}=await openAIRequest(provider,base+'/models',{headers:{Authorization:'Bearer '+localKey(provider,account)}});
+ if(!ok)throw Error(`${providerLabel(provider)} API error (${status}): ${raw.slice(0,300)}`);
+ let data:{data?:{id:string}[]}={};
+ try{data=JSON.parse(raw)}catch{}
  /* A listed model is a bonus, not a condition: model names change often and
     the key can still be valid for a model the list does not show. */
  const listed=(data.data??[]).map(item=>item.id);

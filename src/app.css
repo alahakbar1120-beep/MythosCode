@@ -70,6 +70,10 @@
 .file-chip{display:inline-flex;align-items:center;gap:5px;font-size:11px;color:var(--muted);background:var(--surface2);border:1px solid var(--border);border-radius:6px;padding:3px 7px;max-width:260px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .msg-actions{display:flex;align-items:center;gap:2px;margin-top:6px;opacity:0;transition:opacity .14s}
 .msg:hover .msg-actions,.msg:focus-within .msg-actions{opacity:1}
+.code .msg:hover{background:color-mix(in srgb,var(--surface2) 55%,transparent);border-radius:10px}
+.code .msg{transition:background .16s var(--ease)}
+.msg{transition:background .16s var(--ease)}
+.msg:hover{background:color-mix(in srgb,var(--surface2) 35%,transparent);border-radius:10px}
 .msg-error{color:#e0776a;font-size:12px;margin-top:8px;line-height:1.5}
 .msg-status{display:flex;align-items:center;gap:8px;color:var(--faint);font-size:12px;padding:4px 0}
 .msg-status .dots i{background:var(--faint)}
@@ -552,7 +556,8 @@
 .app{user-select:none;-webkit-user-select:none}
 .app input,.app textarea,.rich-message,.msg-user,.msg-user div,.file-chip,.msg-files,
 .diff-file pre,.build-card pre,.md-code pre,.md-table,.memory-card p,
-.artifact-editor,.gemini-account-choice strong,.thinking,.msg-body{user-select:text;-webkit-user-select:text}
+.artifact-editor,.gemini-account-choice strong,.thinking,.msg-body,
+.msg-error,.toast,.notice{user-select:text;-webkit-user-select:text}
 .app button,.app select,.app label,.app svg,.app .msg-actions,
 .app .composer-bar,.app .chat-head,.app .code-head,.app .side,.app .code-side,
 .app .settings-nav,.app .provider-tabs,.app .mode-switch{user-select:none;-webkit-user-select:none}

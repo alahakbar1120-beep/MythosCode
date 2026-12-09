@@ -49,7 +49,10 @@ export default function AccountPanel({
     if (!account || busy) return;
     setBusy('test:' + account); setStatus(null);
     try {
-      const result = await provider.testKey(providerId, account, testModel);
+      const result = await Promise.race([
+        provider.testKey(providerId, account, testModel),
+        new Promise<never>((_,reject)=>setTimeout(()=>reject(new Error('The key check took too long. Check the connection and retry.')),20000))
+      ]);
       setStatus({ kind: 'ok', text: result.note ? `${account} works · ${result.note}` : `${account} works · ${result.model}` });
     } catch (e) {
       setStatus({ kind: 'error', text: provider.friendlyError(e) });

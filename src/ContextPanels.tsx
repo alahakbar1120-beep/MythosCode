@@ -1,3 +1,4 @@
+import * as React from 'react';
 import {useRef,useState} from 'react';
 import {BookOpen,Database,Folder,Plus,Trash2,Check,Link2} from 'lucide-react';
 import {activeToken,insertToken,slug,safeRepo} from './contextTools';
@@ -8,7 +9,19 @@ export function CommandSuggestions({value,onChange,skills,connectors,caret=value
  const token=activeToken(value,caret);if(!token)return null;
  const items=token.prefix==='/'?skills.filter(s=>s.enabled!==false).map(s=>({name:s.name,detail:'Skill · SKILL.md'})):connectors.filter(c=>c.enabled).map(c=>({name:c.name,detail:c.kind==='github'?'GitHub · public README':'Local documents'}));
  const choices=items.filter(x=>slug(x.name).startsWith(token.query)).slice(0,7);
- return <div className="command-suggestions" role="listbox" aria-label={token.prefix==='/'?'Skills':'Connectors'}><small>{token.prefix==='/'?'SKILLS':'CONNECTORS'}</small>{choices.length?choices.map(x=><button type="button" key={x.name} role="option" aria-selected={false} onMouseDown={e=>e.preventDefault()} onClick={()=>{onChange(insertToken(value,caret,slug(x.name)));onSelect?.()}}>{token.prefix==='/'?<BookOpen size={17}/>:<Link2 size={17}/>}<span><strong>{token.prefix}{slug(x.name)}</strong><small>{x.detail}</small></span></button>):<p>No matching enabled {token.prefix==='/'?'skills':'connectors'}. Add one in the sidebar.</p>}</div>
+ const isSkill=token.prefix==='/';
+ React.useEffect(()=>{
+  if(!choices.length)return;
+  const handler=(event:KeyboardEvent)=>{
+   if(event.key!=='Tab')return;
+   event.preventDefault();
+   onChange(insertToken(value,caret,slug(choices[0].name)));
+   onSelect?.();
+  };
+  window.addEventListener('keydown',handler,true);
+  return()=>window.removeEventListener('keydown',handler,true);
+ },[value,caret,choices,onChange,onSelect]);
+ return <div className="command-suggestions" role="listbox" aria-label={token.prefix==='/'?'Skills':'Connectors'}><small>{token.prefix==='/'?'SKILLS':'CONNECTORS'}</small>{choices.length?choices.map((x,i)=><button type="button" key={x.name} role="option" aria-selected={i===0} className={isSkill?'skill-suggestion':''} onMouseDown={e=>e.preventDefault()} onClick={()=>{onChange(insertToken(value,caret,slug(x.name)));onSelect?.()}}>{token.prefix==='/'?<BookOpen size={17}/>:<Link2 size={17}/>}<span><strong>{token.prefix}{slug(x.name)}</strong><small>{x.detail}</small></span></button>):<p>No matching enabled {token.prefix==='/'?'skills':'connectors'}. Add one in the sidebar.</p>}</div>
 }
 export function ConnectorManager({items,onChange}:{items:Connector[];onChange:(c:Connector[])=>void}){
  const [name,setName]=useState('');const [repo,setRepo]=useState('');const [error,setError]=useState('');const [busy,setBusy]=useState(false);const [pending,setPending]=useState('');const file=useRef<HTMLInputElement>(null);

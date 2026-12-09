@@ -23,12 +23,12 @@ type Theme='Claude'|'ChatGPT'|'Graphite';
 type FontChoice='System'|'Serif'|'Mono';
 type Tone='Dark'|'Light'|'System';
 type Page='chat'|'settings';
-type SettingsCat='account'|'appearance'|'conversation'|'code'|'skills'|'connectors'|'memory'|'notifications'|'data'|'about';
+type SettingsCat='account'|'appearance'|'conversation'|'personalization'|'code'|'skills'|'connectors'|'memory'|'notifications'|'data'|'about';
 type Message={id:string;role:'user'|'assistant';text:string;files?:string[];images?:string[];demo?:boolean;interrupted?:boolean;artifact?:boolean;artifactHTML?:string;attachmentText?:string;error?:string;modelLabel?:string;receiving?:boolean};
 type Chat={id:string;title:string;messages:Message[]};
-type Prefs={theme:Theme;tone:Tone;motion:boolean;providerAccounts:Record<Provider,string>;chatModel:string;chatEffort:string;outputLength:number;contextWindow:number;fontSize:number;enterSend:boolean;autoScroll:boolean;instructions:string;chatMemory:string;codeMemory:string;chatMemoryEnabled:boolean;codeMemoryEnabled:boolean;backgroundReplies:boolean;replyNotifications:boolean;hapticCompletion:boolean;fontFamily:FontChoice};
+type Prefs={theme:Theme;tone:Tone;motion:boolean;providerAccounts:Record<Provider,string>;chatModel:string;chatEffort:string;outputLength:number;contextWindow:number;fontSize:number;enterSend:boolean;autoScroll:boolean;instructions:string;chatMemory:string;codeMemory:string;chatMemoryEnabled:boolean;codeMemoryEnabled:boolean;backgroundReplies:boolean;replyNotifications:boolean;hapticCompletion:boolean;fontFamily:FontChoice;personalStyle:string;personalFriendliness:string;personalEnthusiasm:string;personalEmoji:string;personalVisual:string;personalHeadings:string};
 
-const defaultPrefs:Prefs={theme:'Graphite',tone:'Dark',motion:true,providerAccounts:{gemini:'',nvidia:'',groq:''},chatModel:'gemini-3.8-flash',chatEffort:'Medium',outputLength:16384,contextWindow:256000,fontSize:16,enterSend:false,autoScroll:true,instructions:'',chatMemory:'',codeMemory:'',chatMemoryEnabled:true,codeMemoryEnabled:true, backgroundReplies:true,replyNotifications:false,hapticCompletion:false,fontFamily:'System'};
+const defaultPrefs:Prefs={theme:'Graphite',tone:'Dark',motion:true,providerAccounts:{gemini:'',nvidia:'',groq:''},chatModel:'gemini-3.8-flash',chatEffort:'Medium',outputLength:16384,contextWindow:256000,fontSize:16,enterSend:false,autoScroll:true,instructions:'',chatMemory:'',codeMemory:'',chatMemoryEnabled:true,codeMemoryEnabled:true, backgroundReplies:true,replyNotifications:false,hapticCompletion:false,fontFamily:'System',personalStyle:'Default',personalFriendliness:'Default',personalEnthusiasm:'Default',personalEmoji:'Sometimes',personalVisual:'Standard',personalHeadings:'Default'};
 const uid=()=>globalThis.crypto?.randomUUID?.()??Math.random().toString(36).slice(2);
 const formatTokens=(value:number)=>value>=1_000_000?(value/1_000_000).toFixed(1)+'M':value>=1000?(value/1000).toFixed(value>=10000?0:1)+'K':String(value);
 function load<T,>(key:string,fallback:T):T{try{const v=localStorage.getItem(key);return v?JSON.parse(v) as T:fallback}catch{return fallback}}
@@ -280,7 +280,8 @@ function App(){
   const contextInstructions=instructionsFor(lastPrompt,allSkills,chatMemoryEntries,'chat');
   if(continuing)input.push({role:'user',content:'Continue the preceding incomplete answer exactly where it ended. Do not repeat the earlier text.'});
   const onDelta=(delta:string)=>{if(request.current!==id)return;text+=delta;streamedText.current=text;if(!frame)frame=requestAnimationFrame(()=>{frame=0;if(request.current===id)updateMessage(chatId,msg.id,{text,interrupted:false})})};
-  const instructions='You are Mythos. Reply in the user’s language. Follow the user’s saved communication style when relevant. Use memory and tools (scripts, documentation, search) only when the request needs them; do not read or quote documentation or memory just because it exists. If memory is enabled, you may save concise facts to it when useful. The memory catalog below is only an index; use retrieved entries when relevant and do not assume that unprovided memory details are known. If a listed topic matters but its full entry was not retrieved, ask the user to mention @memory or the exact memory topic. For HTML artifacts, put complete source in an HTML code fence. '+prefs.instructions+'\n'+contextInstructions;
+  const personalization='Personalization: style='+prefs.personalStyle+', friendliness='+prefs.personalFriendliness+', enthusiasm='+prefs.personalEnthusiasm+', emoji='+prefs.personalEmoji+', visual answers='+prefs.personalVisual+', headings and lists='+prefs.personalHeadings+'.';
+  const instructions='You are Mythos. Reply in the user’s language. Follow the user’s saved communication style when relevant. '+personalization+' Use memory and tools (scripts, documentation, search) only when the request needs them; do not read or quote documentation or memory just because it exists. If memory is enabled, you may save concise facts to it when useful. The memory catalog below is only an index; use retrieved entries when relevant and do not assume that unprovided memory details are known. If a listed topic matters but its full entry was not retrieved, ask the user to mention @memory or the exact memory topic. For HTML artifacts, put complete source in an HTML code fence. '+prefs.instructions+'\n'+contextInstructions;
   try{
    const references=await provider.connectorContext(lastPrompt,connectors);
    if(request.current!==id)return;
@@ -389,6 +390,7 @@ function App(){
   {id:'account',label:'Account',icon:<KeyRound size={15}/>,terms:'key gemini google ai studio nvidia groq inferx provider account'},
   {id:'appearance',label:'Appearance',icon:<Sun size={15}/>,terms:'theme color tone dark light font motion text size'},
   {id:'conversation',label:'Conversation',icon:<MessageSquare size={15}/>,terms:'enter send scroll instructions chat memory'},
+  {id:'personalization',label:'Personalization',icon:<Sparkles size={15}/>,terms:'style tone friendliness enthusiasm emoji visual headings lists'},
   {id:'code',label:'Code',icon:<Code2 size={15}/>,terms:'code memory project workspace'},
   {id:'skills',label:'Skills',icon:<BookOpen size={15}/>,terms:'skills markdown slash commands unslop deep'},
   {id:'connectors',label:'Connectors',icon:<Paperclip size={15}/>,terms:'connectors sources github documents'},
@@ -463,6 +465,29 @@ function App(){
      <textarea maxLength={4000} value={prefs.instructions} onChange={e=>patch({instructions:e.target.value})} placeholder="How should Mythos answer?"/>
     </div>
     <div className="set-row"><span><strong>Memory</strong><small>Memory cards and both mode switches live in Settings → Memory</small></span><button className="btn" onClick={()=>setSettingCat('memory')}>Open Memory</button></div>
+   </div>
+  </>;
+  if(cat==='personalization')return <>
+   <h2 className="settings-title">Personalization</h2>
+   <div className="set-group">
+    <div className="set-row"><span><strong>Base style and tone</strong><small>Overall tone of answers</small></span>
+     <div className="seg">{(['Default','Professional','Friendly','Concise','Detailed'] as string[]).map(v=><button key={v} className={prefs.personalStyle===v?'picked':''} onClick={()=>patch({personalStyle:v})}>{v}</button>)}</div>
+    </div>
+    <div className="set-row"><span><strong>Friendliness</strong><small>How friendly answers are</small></span>
+     <div className="seg">{(['Less','Default','More'] as string[]).map(v=><button key={v} className={prefs.personalFriendliness===v?'picked':''} onClick={()=>patch({personalFriendliness:v})}>{v}</button>)}</div>
+    </div>
+    <div className="set-row"><span><strong>Enthusiasm</strong><small>How lively answers are</small></span>
+     <div className="seg">{(['Less','Default','More'] as string[]).map(v=><button key={v} className={prefs.personalEnthusiasm===v?'picked':''} onClick={()=>patch({personalEnthusiasm:v})}>{v}</button>)}</div>
+    </div>
+    <div className="set-row"><span><strong>Emoji</strong><small>How often to use emoji</small></span>
+     <div className="seg">{(['Never','Sometimes','Often'] as string[]).map(v=><button key={v} className={prefs.personalEmoji===v?'picked':''} onClick={()=>patch({personalEmoji:v})}>{v}</button>)}</div>
+    </div>
+    <div className="set-row"><span><strong>Visual answers</strong><small>Standard or more visual and interactive content</small></span>
+     <div className="seg">{(['Standard','Visual'] as string[]).map(v=><button key={v} className={prefs.personalVisual===v?'picked':''} onClick={()=>patch({personalVisual:v})}>{v}</button>)}</div>
+    </div>
+    <div className="set-row"><span><strong>Headings and lists</strong><small>How often to use headings and lists</small></span>
+     <div className="seg">{(['Less','Default','More'] as string[]).map(v=><button key={v} className={prefs.personalHeadings===v?'picked':''} onClick={()=>patch({personalHeadings:v})}>{v}</button>)}</div>
+    </div>
    </div>
   </>;
   if(cat==='code')return <>
@@ -548,7 +573,8 @@ function App(){
  }
 
  const showChat=page==='chat'&&desktopMode==='Chat';
- const codeView=<CodeWorkspace modeSwitch={<ModeSwitch mode="Code" onChange={selectDesktopMode} className="code-mode-switch"/>} notifications={prefs.replyNotifications} skillList={allSkills} connectors={connectors} memoryCards={prefs.codeMemoryEnabled?memoryCards:[]} memoryEnabled={prefs.codeMemoryEnabled} codeMemory={prefs.codeMemory} outputLength={prefs.outputLength} skills={allSkills.filter(s=>s.enabled!==false).map(s=>s.body).join('\n\n')}/>;
+ const personalizationText='Style: '+prefs.personalStyle+'; friendliness: '+prefs.personalFriendliness+'; enthusiasm: '+prefs.personalEnthusiasm+'; emoji: '+prefs.personalEmoji+'; visual answers: '+prefs.personalVisual+'; headings and lists: '+prefs.personalHeadings+'.';
+const codeView=<CodeWorkspace modeSwitch={<ModeSwitch mode="Code" onChange={selectDesktopMode} className="code-mode-switch"/>} notifications={prefs.replyNotifications} skillList={allSkills} connectors={connectors} memoryCards={prefs.codeMemoryEnabled?memoryCards:[]} memoryEnabled={prefs.codeMemoryEnabled} codeMemory={prefs.codeMemory} outputLength={prefs.outputLength} skills={allSkills.filter(s=>s.enabled!==false).map(s=>s.body).join('\n\n')} onOpenSettings={()=>{setPage('settings');setDesktopMode('Chat');setDrawer(false)}} personalization={personalizationText}/>;
 
  return <div className={'app '+(prefs.motion&&!reduceMotion?'':'no-motion')+(keyboard?' keyboard-open':'')} data-slide={slide} data-theme={prefs.theme.toLowerCase()} data-tone={tone.toLowerCase()} data-font={prefs.fontFamily.toLowerCase()} style={{'--chat-font':prefs.fontSize+'px'} as React.CSSProperties}>
   {provider.native&&<TitleBar/>}
@@ -570,11 +596,10 @@ function App(){
       <main className="thread" ref={scrollRef} onScroll={onScroll}>
        {!messages.length?<div className="thread-empty"><Mark size={38}/><h2>What should we build?</h2></div>
        :<div className="thread-inner">
-        {messages.map(m=>m.role==='user'?<article className="msg msg-user" key={m.id}>
+        {messages.map(m=>m.role==='user'?<article className="msg msg-user" key={m.id} onClick={event=>{if(window.getSelection()?.toString())return;const t=event.target as HTMLElement;if(t.closest('.msg-body,pre,code,.rich-message,.file-chip'))return;void navigator.clipboard?.writeText(m.text).then(()=>notify('Copied to clipboard')).catch(()=>{})}}>
          {!!m.files?.length&&<div className="msg-files">{m.files.map((f,i)=><span className="file-chip" key={i}><File size={12}/>{f.split('/').at(-1)}</span>)}</div>}
          <div>{m.text}</div>
-         {!busy&&<div className="msg-actions"><IconBtn label="Copy message" onClick={()=>copy(m.text)}><Copy size={13}/></IconBtn><IconBtn label="Edit in a new chat" onClick={()=>fork(m,true)}><SquarePen size={13}/></IconBtn></div>}
-        </article>:<article className="msg msg-ai" key={m.id}>
+        </article>:<article className="msg msg-ai" key={m.id} onClick={event=>{if(window.getSelection()?.toString())return;const t=event.target as HTMLElement;if(t.closest('.msg-body,pre,code,.rich-message,.artifact-card'))return;void navigator.clipboard?.writeText(m.text).then(()=>notify('Copied to clipboard')).catch(()=>{})}}>
          {m.receiving&&!m.text&&<div className="msg-status"><span className="dots"><i/><i/><i/></span>Thinking</div>}
          <div className="msg-body"><RichMessage text={m.text} streaming={!!m.receiving}/></div>
          {m.error&&<p className="msg-error" role="alert">{m.error}</p>}
@@ -592,10 +617,7 @@ function App(){
           </div>
          </div>}
          {m.interrupted&&m.id===messages.at(-1)?.id&&<button className="continue" onClick={()=>resume(m)}><ArrowRight size={15}/>Continue</button>}
-         {!m.receiving&&!!m.text&&<div className="msg-actions">
-          <IconBtn label="Copy response" onClick={()=>copy(m.text)}><Copy size={14}/></IconBtn>
-          {!busy&&live&&<IconBtn label="Regenerate in a new chat" onClick={()=>fork(m)}><RefreshCw size={14}/></IconBtn>}
-         </div>}
+
         </article>)}
        </div>}
       </main>
