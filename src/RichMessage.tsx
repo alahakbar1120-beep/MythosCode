@@ -19,5 +19,5 @@ export default memo(function RichMessage({text,streaming=false}:{text:string;str
   table({children}){return <div className="md-table"><table>{children}</table></div>},
   a({href,children}){return <a href={href} target="_blank" rel="noopener noreferrer">{children}</a>},
   img({alt}){return <span className="md-image-placeholder">[Image: {alt||'External image'}]</span>}
- }}>{text}</Markdown>{streaming&&<span className="stream-cursor" aria-label="Receiving response"/>}</div>
+ }}>{text}</Markdown></div>
 });

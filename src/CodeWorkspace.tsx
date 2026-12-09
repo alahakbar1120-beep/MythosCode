@@ -1,7 +1,7 @@
 import * as React from 'react';
 import {useEffect,useMemo,useRef,useState} from 'react';
 import * as provider from './provider';
-import {resolveFileReferences} from './taskRunner';
+import {resolveFileReferences,resolveTaskFileReference} from './taskRunner';
 import {buildCodeSystemPrompt} from './geminiConfig';
 import {models,modelsOf,modelById,providerName,commitUsage,releaseUsage,remainingToday,estimateTokens,chatTokens} from './models';
 import type {Provider} from './models';
@@ -141,6 +141,8 @@ export default function CodeWorkspace({skills,skillList,connectors,memoryCards,m
 
  function startSession(project?:string){
   if(agentBusy)return;
+  const current=sessions.find(item=>item.id===sessionId);
+  if(current&&!current.messages.length){setSessionId(current.id);setSideOpen(false);return}
   const next:WorkSession={id:uid(),title:'New chat',project,messages:[],updated:Date.now(),status:'idle'};
   setSessions(old=>[next,...old]);setSessionId(next.id);setDraft('');setSideOpen(false);
  }
@@ -243,7 +245,7 @@ export default function CodeWorkspace({skills,skillList,connectors,memoryCards,m
   setSideOpen(false);
  }
 
- function addMessage(id:string,message:CodeMessage){patchSession(id,value=>({...value,messages:[...value.messages,message],title:value.messages.length===0&&message.role==='user'?message.text.slice(0,52)||'Code chat':value.title}))}
+ function addMessage(id:string,message:CodeMessage){patchSession(id,value=>({...value,messages:[...value.messages,message],title:value.messages.length===0&&message.role==='user'?message.text.slice(0,16)||'Code chat':value.title}))}
 
  async function readFile(path:string):Promise<string>{
   const cached=files.find(file=>file.path===path);
@@ -263,7 +265,12 @@ export default function CodeWorkspace({skills,skillList,connectors,memoryCards,m
   addMessage(sessionValue.id,answer);
   try{
    const references=resolveFileReferences(task,files).references;
+   const taskFile=resolveTaskFileReference(task,files);
    const contextFiles:Entry[]=[];
+   if(taskFile.status==='found'){
+    const text=await readFile(taskFile.path);
+    if(text)contextFiles.push({path:taskFile.path,text});
+   }
    for(const reference of references.slice(0,6)){
     const match=files.find(file=>file.path.toLowerCase()===reference.toLowerCase())||files.find(file=>file.path.split('/').at(-1)?.toLowerCase()===reference.split('/').at(-1)?.toLowerCase());
     if(!match)continue;
@@ -386,6 +393,7 @@ export default function CodeWorkspace({skills,skillList,connectors,memoryCards,m
      return <div className="code-group" key={project.id}>
       <div className="code-group-head">
        <button className="code-group-open" onClick={()=>openProject(project)}><Folder size={14}/><span>{project.name}</span></button>
+       <button className="icon-sm" aria-label={'New chat in '+project.name} title="New chat in this project" onClick={()=>startSession(project.name)}><SquarePen size={13}/></button>
        <button className="icon-sm" aria-label={'Delete project '+project.name} onClick={()=>setConfirmBox({title:'Delete project?',body:'“'+project.name+'” is removed from this list. Files on disk are not touched.',action:()=>{setProjects(old=>old.filter(item=>item.id!==project.id));setSessions(old=>old.filter(item=>item.project!==project.name))}})}><Trash2 size={13}/></button>
       </div>
       {chats.map(item=><div className={'code-chat'+(sessionId===item.id?' active':'')} key={item.id}>
@@ -433,8 +441,8 @@ export default function CodeWorkspace({skills,skillList,connectors,memoryCards,m
      </div>
     </div>:<div className="code-thread-inner">
      {session.messages.map(message=>message.role==='user'
-      ?<article className="msg msg-user" key={message.id} onClick={event=>{if(window.getSelection()?.toString())return;const target=event.target as HTMLElement;if(target.closest('.msg-body,pre,code,.rich-message'))return;void navigator.clipboard?.writeText(message.text).then(()=>setNotice('Copied to clipboard')).catch(()=>{})}}>{!!message.images?.length&&<div className="msg-images">{message.images.map((src,i)=><img key={i} src={src} alt="Attached image" loading="lazy"/>)}</div>}{message.text}</article>
-      :<article className="msg msg-ai" key={message.id} onClick={event=>{if(window.getSelection()?.toString())return;const target=event.target as HTMLElement;if(target.closest('.msg-body,pre,code,.rich-message,.diff-card,.build-card'))return;void navigator.clipboard?.writeText(message.text).then(()=>setNotice('Copied to clipboard')).catch(()=>{})}}>
+      ?<article className="msg msg-user" key={message.id} onDoubleClick={event=>{if(window.getSelection()?.toString())return;const target=event.target as HTMLElement;if(target.closest('.msg-body,pre,code,.rich-message'))return;void navigator.clipboard?.writeText(message.text).then(()=>setNotice('Copied to clipboard')).catch(()=>{})}}>{!!message.images?.length&&<div className="msg-images">{message.images.map((src,i)=><img key={i} src={src} alt="Attached image" loading="lazy"/>)}</div>}{message.text}</article>
+      :<article className="msg msg-ai" key={message.id} onDoubleClick={event=>{if(window.getSelection()?.toString())return;const target=event.target as HTMLElement;if(target.closest('.msg-body,pre,code,.rich-message,.diff-card,.build-card'))return;void navigator.clipboard?.writeText(message.text).then(()=>setNotice('Copied to clipboard')).catch(()=>{})}}>
        {message.status==='working'&&<div className="msg-status"><span className="dots"><i/><i/><i/></span>Working</div>}
        {message.text&&<div className="msg-body"><RichMessage text={message.text} streaming={message.status==='working'}/></div>}
        {message.error&&<p className="msg-error" role="alert">{message.error}</p>}
@@ -465,8 +473,7 @@ export default function CodeWorkspace({skills,skillList,connectors,memoryCards,m
      <textarea ref={composerRef} value={draft} rows={1} onSelect={event=>setCaret(event.currentTarget.selectionStart)} onChange={event=>{setDraft(event.target.value);setCaret(event.target.selectionStart);event.target.style.height='auto';event.target.style.height=Math.min(event.target.scrollHeight,200)+'px'}} onKeyDown={event=>{if(event.key==='Enter'&&!event.shiftKey&&!event.nativeEvent.isComposing){event.preventDefault();send()}}} onPaste={event=>{const picked=Array.from(event.clipboardData.files).filter(item=>item.type.startsWith('image/'));if(picked.length){event.preventDefault();addCodeImages(picked)}}} placeholder={root?'Describe the change':'Open a project to start'} aria-label="Code request" disabled={agentBusy}/>
      {!!images.length&&<div className="composer-images">{images.map((src,i)=><span className="composer-image" key={i}><img src={src} alt="Attached image"/><button type="button" aria-label="Remove image" onClick={()=>setImages(old=>old.filter((_,j)=>j!==i))}><X size={11}/></button></span>)}</div>}
      <div className="composer-bar">
-      <button type="button" className="composer-btn" onClick={()=>{setPending({name:'',folder:'',entries:[]});setNewProjectOpen(true)}}><Plus size={15}/>Project</button>
-      <button type="button" className="composer-btn" aria-label="Add images" title="Add images" onClick={()=>imageInput.current?.click()}><ImageIcon size={15}/></button>
+      <button type="button" className="composer-btn" aria-label="Add images" title="Add images" onClick={()=>imageInput.current?.click()}><Plus size={15}/></button>
       <ModelMenu models={codeModels} model={model} effort={effort} left={quota.left} account={account} menuLabel="Code model"
        onModel={id=>{setModel(id);setAccountProvider(modelById(id).provider);setEffort(modelById(id).defaultReasoning)}} onEffort={setEffort} onAccounts={()=>setAccountOpen(true)} disabled={agentBusy}/>
       <span style={{flex:1}}/>

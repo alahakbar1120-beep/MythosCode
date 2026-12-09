@@ -250,7 +250,7 @@ function App(){
  function notify(t:string){setToast(t)}
  function stop(){generation.current++;sendLock.current=false;if(timer.current)clearTimeout(timer.current);timer.current=null;if(request.current){const id=request.current;request.current=null;const target=requestTarget.current;if(target)updateMessage(target.chatId,target.messageId,{text:streamedText.current,receiving:false,interrupted:true,error:'Response interrupted.'});requestTarget.current=null;void provider.cancel(id).catch(()=>{})}setBusy(false)}
  function newChat(){const current=chats.find(c=>c.id===active);if(current&&!current.messages.length){setPage('chat');setDesktopMode('Chat');setDrawer(false);setSheet(null);return current.id}stop();const id=uid();setChats(c=>[{id,title:'New chat',messages:[]},...c]);setActive(id);setPage('chat');setDesktopMode('Chat');setDraft('');setFiles([]);setDrawer(false);setSheet(null);return id}
- function add(id:string,m:Message){setChats(cs=>cs.map(c=>c.id===id?{...c,title:c.messages.length===0&&m.role==='user'?m.text.slice(0,58)||'Attachment':c.title,messages:[...c.messages,m]}:c))}
+ function add(id:string,m:Message){setChats(cs=>cs.map(c=>c.id===id?{...c,title:c.messages.length===0&&m.role==='user'?m.text.slice(0,16)||'Attachment':c.title,messages:[...c.messages,m]}:c))}
  function updateMessage(chatId:string,id:string,patchMessage:Partial<Message>){setChats(cs=>cs.map(c=>c.id===chatId?{...c,messages:c.messages.map(m=>m.id===id?{...m,...patchMessage}:m)}:c))}
  async function refreshDiskSkills(){if(!provider.native)return;try{const result=await provider.listDiskSkills();setSkillsPath(result.directory);const next=result.skills.map(x=>({name:x.name,body:x.body,enabled:true}));setDiskSkills(old=>JSON.stringify(old)===JSON.stringify(next)?old:next)}catch(e){notify('Skills folder unavailable: '+String(e))}}
  async function openSkillsFolder(){if(!provider.native){notify('The Skills folder is available in the desktop app.');return}try{await provider.openDiskSkills()}catch(e){notify(String(e))}}
@@ -600,10 +600,10 @@ const codeView=<CodeWorkspace modeSwitch={<ModeSwitch mode="Code" onChange={sele
       <main className="thread" ref={scrollRef} onScroll={onScroll}>
        {!messages.length?<div className="thread-empty"><Mark size={38}/><h2>What should we build?</h2></div>
        :<div className="thread-inner">
-        {messages.map(m=>m.role==='user'?<article className="msg msg-user" key={m.id} onClick={event=>{if(window.getSelection()?.toString())return;const t=event.target as HTMLElement;if(t.closest('.msg-body,pre,code,.rich-message,.file-chip'))return;void navigator.clipboard?.writeText(m.text).then(()=>notify('Copied to clipboard')).catch(()=>{})}}>
+        {messages.map(m=>m.role==='user'?<article className="msg msg-user" key={m.id} onDoubleClick={event=>{if(window.getSelection()?.toString())return;const t=event.target as HTMLElement;if(t.closest('.msg-body,pre,code,.rich-message,.file-chip'))return;void navigator.clipboard?.writeText(m.text).then(()=>notify('Copied to clipboard')).catch(()=>{})}}>
          {!!m.files?.length&&<div className="msg-files">{m.files.map((f,i)=><span className="file-chip" key={i}><File size={12}/>{f.split('/').at(-1)}</span>)}</div>}
          <div>{m.text}</div>
-        </article>:<article className="msg msg-ai" key={m.id} onClick={event=>{if(window.getSelection()?.toString())return;const t=event.target as HTMLElement;if(t.closest('.msg-body,pre,code,.rich-message,.artifact-card'))return;void navigator.clipboard?.writeText(m.text).then(()=>notify('Copied to clipboard')).catch(()=>{})}}>
+        </article>:<article className="msg msg-ai" key={m.id} onDoubleClick={event=>{if(window.getSelection()?.toString())return;const t=event.target as HTMLElement;if(t.closest('.msg-body,pre,code,.rich-message,.artifact-card'))return;void navigator.clipboard?.writeText(m.text).then(()=>notify('Copied to clipboard')).catch(()=>{})}}>
          {m.receiving&&!m.text&&<div className="msg-status"><span className="dots"><i/><i/><i/></span>Thinking</div>}
          <div className="msg-body"><RichMessage text={m.text} streaming={!!m.receiving}/></div>
          {m.error&&<p className="msg-error" role="alert">{m.error}</p>}
