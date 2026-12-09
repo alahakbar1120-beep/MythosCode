@@ -58,7 +58,7 @@ Each model uses a key from its own provider.
 
 ### Interface
 
-- Theme: Graphite, ChatGPT, Claude
+- Theme presets: Graphite, dark and warm variants
 - Tone: dark, light, system
 - Font: system, serif, mono
 - Text size and interface scale
