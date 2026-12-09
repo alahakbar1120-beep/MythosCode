@@ -274,7 +274,16 @@ function App(){
   let text=msg.text;streamedText.current=text;let frame=0;
   updateMessage(chatId,msg.id,{receiving:true,modelLabel:modelName});
   const windowTokens=Math.min(prefs.contextWindow,activeModel.context);
-  const input=historyTurns(history,windowTokens);
+  let workingHistory=history;
+  if(chatTokens(history.map(m=>({text:m.text}))) / windowTokens >= 0.8 && history.length > 4){
+   const older=history.slice(0,-4);
+   const summary=older.map(m=>m.role+': '+m.text.slice(0,200)).join('\n').slice(0,4000);
+   setMemoryCards(old=>[{id:uid(),title:'Compacted history',text:summary,scope:'chat' as const,enabled:true,created:Date.now()},...old].slice(0,100));
+   setChats(cs=>cs.map(c=>c.id===chatId?{...c,messages:history.slice(-4)}:c));
+   workingHistory=history.slice(-4);
+   notify('Context reached 80%: compacted older messages');
+  }
+  const input=historyTurns(workingHistory,windowTokens);
   const lastPrompt=history.filter(m=>m.role==='user').at(-1)?.text??'';
   const legacyMemory=prefs.chatMemoryEnabled&&prefs.chatMemory.trim()?parseImportedMemory(prefs.chatMemory,'chat',0):[];
   const chatMemoryEntries=prefs.chatMemoryEnabled?[...memoryCards,...legacyMemory]:[];
@@ -304,6 +313,7 @@ function App(){
  async function send(e?:FormEvent){
   e?.preventDefault();
   if(busy||sendLock.current||(!draft.trim()&&!files.length&&!images.length))return;
+  if(draft.trim()==='/compact'){compactChat();setDraft('');return}
   if(!live){setSheet('account');return}
   if(images.length&&!activeModel.images){notify('This model does not read images. Choose Gemini or Mistral Large 4.');return}
   const id=chat?.id??newChat();
@@ -328,6 +338,15 @@ function App(){
   await runResponse(id,[...messages,user],answer);
  }
  function interrupt(){stop()}
+ function compactChat(){
+  if(!chat||messages.length<=4){notify('Nothing to compact');return}
+  const keep=messages.slice(-4);
+  const older=messages.slice(0,-4);
+  const summary=older.map(m=>m.role+': '+m.text.slice(0,200)).join('\n').slice(0,4000);
+  setMemoryCards(old=>[{id:uid(),title:'Compacted history',text:summary,scope:'chat' as const,enabled:true,created:Date.now()},...old].slice(0,100));
+  setChats(cs=>cs.map(c=>c.id===active?{...c,messages:keep}:c));
+  notify('Compacted: kept the last 4 messages');
+ }
  function fork(m:Message,edit=false){
   if(!chat||busy||sendLock.current)return;
   if(!edit&&!live){setSheet('account');return}

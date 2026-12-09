@@ -106,6 +106,9 @@ export default function CodeWorkspace({skills,skillList,connectors,memoryCards,m
  const account=accountsByProvider[modelProvider].includes(accountChoice)?accountChoice:(accountsByProvider[modelProvider][0]??'');
  const quota=remainingToday(modelProvider,account,model);
  const chatTitle=session?.title??'New chat';
+ const codeContextUsed=chatTokens(session.messages.map(message=>({text:message.text})));
+ const codeContextWindow=modelById(model).context;
+ const codeContextPct=Math.min(100,Math.round((codeContextUsed/codeContextWindow)*100));
 
  useEffect(()=>{try{localStorage.setItem('mythic.code.sessions',JSON.stringify(sessions))}catch{setNotice('Code history storage is full.')}},[sessions]);
  useEffect(()=>{try{localStorage.setItem('mythos.code.projects',JSON.stringify(projects))}catch{}}, [projects]);
@@ -255,8 +258,31 @@ export default function CodeWorkspace({skills,skillList,connectors,memoryCards,m
   return '';
  }
 
- async function runTask(task:string,sessionValue:WorkSession,attached:string[]=[]){
+ async function compactSession(id:string){
+  const s=sessions.find(item=>item.id===id);
+  if(!s){setNotice('No chat to compact');return}
+  if(s.messages.length<=4){setNotice('Nothing to compact');return}
+  const keep=s.messages.slice(-4);
+  const older=s.messages.slice(0,-4);
+  const summary=older.map(message=>message.role+': '+message.text.slice(0,240)).join('\n').slice(0,4000);
+  const newMemory=[s.memory,'Compacted history:\n'+summary].filter(Boolean).join('\n\n').slice(0,12000);
+  patchSession(id,value=>({...value,messages:keep,memory:newMemory}));
+  setNotice('Compacted: kept the last 4 messages');
+ }
+
+ async function runTask(task:string,initialSession:WorkSession,attached:string[]=[]){
+  let sessionValue=initialSession;
   if(!task||agentBusy||busyLock.current)return;
+  const contextLimit=modelById(model).context;
+  if(chatTokens(sessionValue.messages.map(message=>({text:message.text}))) / contextLimit >= 0.8 && sessionValue.messages.length > 4){
+   const keep=sessionValue.messages.slice(-4);
+   const older=sessionValue.messages.slice(0,-4);
+   const summary=older.map(message=>message.role+': '+message.text.slice(0,240)).join('\n').slice(0,4000);
+   const newMemory=[sessionValue.memory,'Auto-compacted history:\n'+summary].filter(Boolean).join('\n\n').slice(0,12000);
+   patchSession(sessionValue.id,value=>({...value,messages:keep,memory:newMemory}));
+   sessionValue={...sessionValue,messages:keep,memory:newMemory};
+   setNotice('Context reached 80%: compacted older messages');
+  }
   if(!account){setNotice('Add an API key first. Open Code settings to save a Gemini, NVIDIA or Groq key.');setAccountOpen(true);return}
   if(!root){setNotice('Open a project folder first.');return}
   busyLock.current=true;setAgentBusy(true);
@@ -373,6 +399,11 @@ export default function CodeWorkspace({skills,skillList,connectors,memoryCards,m
   event?.preventDefault();
   const task=draft.trim();
   if(!task||agentBusy||!session)return;
+  if(task==='/compact'||task.toLowerCase().startsWith('/compact ')){
+   setDraft('');setImages([]);
+   void compactSession(session.id);
+   return;
+  }
   if(images.length&&!modelById(model).images){setNotice('This model does not read images. Pick a Gemini model.');return}
   const attached=images.slice();
   const user:CodeMessage={id:uid(),role:'user',text:task,status:'done',...(attached.length?{images:attached}:{})};
@@ -480,6 +511,13 @@ export default function CodeWorkspace({skills,skillList,connectors,memoryCards,m
       <ModelMenu models={codeModels} model={model} effort={effort} left={quota.left} account={account} menuLabel="Code model"
        onModel={id=>{setModel(id);setAccountProvider(modelById(id).provider);setEffort(modelById(id).defaultReasoning)}} onEffort={setEffort} onAccounts={()=>setAccountOpen(true)} disabled={agentBusy}/>
       <span style={{flex:1}}/>
+      <span className="context-circle" title={'Context used: '+formatTokens(codeContextUsed)+' of '+formatTokens(codeContextWindow)+' tokens ('+codeContextPct+'%). Auto-compact triggers at 80%.'} style={{display:'inline-flex',alignItems:'center',marginRight:6}}>
+       <svg width="22" height="22" viewBox="0 0 22 22" aria-hidden="true">
+        <circle cx="11" cy="11" r="8" fill="none" stroke="var(--border)" strokeWidth="2"/>
+        <circle cx="11" cy="11" r="8" fill="none" stroke={codeContextPct>=80?'#e0776a':'var(--accent,#8fb2e8)'} strokeWidth="2" strokeDasharray={2*Math.PI*8} strokeDashoffset={2*Math.PI*8*(1-codeContextPct/100)} strokeLinecap="round" transform="rotate(-90 11 11)"/>
+        <text x="11" y="12" textAnchor="middle" fontSize="7" fill="currentColor">{codeContextPct}</text>
+       </svg>
+      </span>
       <label className="code-access" title="Permission for local file writes and builds">
        <ShieldCheck size={13}/>
        <select value={policy} onChange={event=>setPolicy(event.target.value as provider.Policy)} disabled={agentBusy} aria-label="Permission mode">

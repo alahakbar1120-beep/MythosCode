@@ -91,6 +91,7 @@ jobs:
           - NVIDIA and Groq keys still route through the desktop bridge to avoid browser CORS limits.
           - Gemini code mode still sends XHigh as HIGH.
           - Empty project folders are still supported in Chat and Code.
+          - Code mode now shows a context-usage circle next to the access selector and compacts history at 80% (or via /compact).
           - Every AI reply still shows tokens spent, tok/s and response time.
 
           The installer is unsigned, so Windows may show a SmartScreen warning."
