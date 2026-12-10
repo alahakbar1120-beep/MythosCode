@@ -1,6 +1,6 @@
 # Mythos Code
 
-![Version](https://img.shields.io/badge/version-1.4.0-blue)
+![Version](https://img.shields.io/badge/version-1.5.0-blue)
 ![Platform](https://img.shields.io/badge/platform-Windows%20x64-0078D6)
 ![Tauri](https://img.shields.io/badge/Tauri-2-FFC131)
 ![React](https://img.shields.io/badge/React-19-61DAFB)
@@ -10,7 +10,16 @@ Mythos Code is a Windows desktop app for chat and coding with AI. A normal Code 
 
 [Download the latest release](https://github.com/alahakbar1120-beep/MythosCode/releases/latest)
 
-## What is new in 1.4.0
+## What is new in 1.5.0
+
+This version is the 1.4 feature set after an independent quality review, with no new features.
+
+- Images attached in Code now reach the model with the request.
+- The model can use `append_file` and `delete_dir`; Rust supported both, the front end blocked them.
+- Stop is honest: an answer that arrives after Stop runs no action and is marked as stopped.
+- The project chat button is disabled until a project is open.
+- Removed the old, unreachable Apply, Undo and Suggested check paths.
+- `MYTHOS-RUNNER.md` describes the real behavior.
 
 - Real project Runner in Rust: read, create, edit, delete, move files, list folders, search, run commands, install, test, build, download files and unpack archives.
 - Every Runner operation returns a structured result and sends real events to the Activity Log.
@@ -71,7 +80,7 @@ Each model uses a key from its own provider.
 ## Download and install
 
 1. Open the [Releases page](https://github.com/alahakbar1120-beep/MythosCode/releases).
-2. Download `Mythos-Code-1.4.0-Setup.exe` or `Mythos-Code-1.4.0.exe`.
+2. Download `Mythos-Code-1.5.0-Setup.exe` or `Mythos-Code-1.5.0.exe`.
 3. Run the installer. The installer is unsigned, so Windows may show a SmartScreen warning.
 4. Add an API key in Settings.
 

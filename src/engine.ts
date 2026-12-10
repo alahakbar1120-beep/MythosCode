@@ -44,6 +44,8 @@ export type ParticipantConfig={
  agentMode:boolean;
  allowedOps?:readonly string[];
  maxSteps?:number;
+ /* Images ride on the first user turn of the participant that received them. */
+ images?:string[];
 };
 
 const uid=()=>globalThis.crypto?.randomUUID?.()??Math.random().toString(36).slice(2);
@@ -152,7 +154,7 @@ export async function runParticipant(
  const started=Date.now();
  const definition=modelById(config.model);
  const modelLabel=definition.name;
- const history:provider.ChatTurn[]=[{role:'user',content:prompt}];
+ const history:provider.ChatTurn[]=[{role:'user',content:prompt,...(config.images?.length?{images:config.images}:{})}];
  const steps:EngineStep[]=[];
  let requests=0;
  let tokens=0;
@@ -192,6 +194,9 @@ export async function runParticipant(
   text=payload.message||outcome.text;
   if(payload.title)title=payload.title;
   if(payload.summary)summary=payload.summary;
+  /* A stop that arrived while the model was answering is still a stop: the
+     answer is kept, but no action runs and the turn is marked cancelled. */
+  if(hooks.signal.cancelled){cancelled=true;break}
 
   const actions=config.kind==='text'?[]:payload.actions;
   if(!actions.length||payload.done)break;

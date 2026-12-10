@@ -30,15 +30,13 @@ import {ComposerSuggestions} from './Commands';
 import {ProjectChat} from './ProjectChat';
 import type {ChatLine} from './ProjectChat';
 import {PlanPanel} from './PlanPanel';
-import {ArrowLeft,ArrowUp,BookOpen,Check,Code2,Copy,File,Folder,FolderOpen,Image as ImageIcon,KeyRound,LoaderCircle,Menu,MessagesSquare,Paperclip,Pencil,Play,Plus,Settings,ShieldCheck,Square,SquarePen,Trash2,X} from 'lucide-react';
+import {ArrowUp,Code2,File,Folder,FolderOpen,KeyRound,LoaderCircle,Menu,MessagesSquare,Paperclip,Pencil,Plus,Settings,ShieldCheck,Square,SquarePen,Trash2,X} from 'lucide-react';
 
 type Entry={path:string;text:string};
-type Change={action:'create'|'update'|'delete';path:string;content?:string};
-type CodeMessage={id:string;role:'user'|'assistant';text:string;files?:string[];images?:string[];changes?:Change[];error?:string;status?:'working'|'done'|'error';summary?:string;recipe?:string;applied?:boolean;usage?:{tokens:number;durationMs:number;speed:number};requests?:number;models?:string[];cancelled?:boolean};
+type CodeMessage={id:string;role:'user'|'assistant';text:string;files?:string[];images?:string[];error?:string;status?:'working'|'done'|'error';summary?:string;usage?:{tokens:number;durationMs:number;speed:number};requests?:number;models?:string[];cancelled?:boolean};
 type WorkSession={id:string;title:string;project?:string;messages:CodeMessage[];updated:number;status?:'idle'|'working'|'error';memory?:string;compact?:string};
 type Project={id:string;name:string;native:boolean;path?:string};
 type Confirm={title:string;body:string;action:()=>void};
-type Build={status:'running'|'success'|'failed';recipe:string;output:string;startedAt:number;elapsed:number};
 type ChatStore={messages:Record<string,ChatLine[]>;open:Record<string,boolean>};
 
 const uid=()=>globalThis.crypto?.randomUUID?.()??Math.random().toString(36).slice(2);
@@ -113,7 +111,6 @@ export default function CodeWorkspace({skillList,memoryEnabled,memoryNotes,instr
  const [files,setFiles]=useState<Entry[]>([]);
  const [root,setRoot]=useState('');
  const [nativeRoot,setNativeRoot]=useState(false);
- const [lastPaths,setLastPaths]=useState<string[]>([]);
  const [accountsByProvider,setAccountsByProvider]=useState<Record<Provider,string[]>>({gemini:[],nvidia:[],groq:[]});
  const [accountProvider,setAccountProvider]=useState<Provider>(()=>modelById(localStorage.getItem('mythos.code.model')||'gemini-3.8-flash').provider);
  const [accountChoice,setAccountChoice]=useState(()=>localStorage.getItem('mythos.code.account')||'');
@@ -131,8 +128,6 @@ export default function CodeWorkspace({skillList,memoryEnabled,memoryNotes,instr
  const [loading,setLoading]=useState(false);
  const [sideOpen,setSideOpen]=useState(false);
  const [confirmBox,setConfirmBox]=useState<Confirm|null>(null);
- const [build,setBuild]=useState<Build|null>(null);
- const [buildElapsed,setBuildElapsed]=useState(0);
  const [images,setImages]=useState<string[]>([]);
  const [attachedFiles,setAttachedFiles]=useState<PickedFile[]>([]);
  const [activity,setActivity]=useState<ActivityEntry[]>([]);
@@ -193,8 +188,8 @@ export default function CodeWorkspace({skillList,memoryEnabled,memoryNotes,instr
  useEffect(()=>{localStorage.setItem('mythos.code.model',model)},[model]);
  useEffect(()=>{localStorage.setItem('mythos.code.effort',effort)},[effort]);
  useEffect(()=>{localStorage.setItem('mythos.code.policy',policy)},[policy]);
- /* The Rust side keeps the same three modes. A change is sent at once, and
-    Full Access still asks for one explicit opt-in. */
+ /* The Rust side keeps the same three modes. The dropdown itself is the
+    explicit opt-in for Full access; every other guard stays active. */
  useEffect(()=>{
   if(!provider.native)return;
   void provider.changePolicy(policy).catch(error=>{
@@ -227,7 +222,6 @@ export default function CodeWorkspace({skillList,memoryEnabled,memoryNotes,instr
   if(runnerAvailable)void runnerEnvironments().then(info=>setEnvironments(info.tools)).catch(()=>{});
  },[]);
  useEffect(()=>{if(!notice)return;const timer=setTimeout(()=>setNotice(''),3200);return()=>clearTimeout(timer)},[notice]);
- useEffect(()=>{if(build?.status!=='running')return;const timer=window.setInterval(()=>setBuildElapsed(Math.floor((Date.now()-build.startedAt)/1000)),500);return()=>window.clearInterval(timer)},[build?.status,build?.startedAt]);
  useEffect(()=>{if(scrollRef.current)scrollRef.current.scrollTop=scrollRef.current.scrollHeight},[session?.messages.length,session?.messages.at(-1)?.text,agentBusy]);
 
  function patchSession(id:string,fn:(value:WorkSession)=>WorkSession){setSessions(old=>old.map(item=>item.id===id?{...fn(item),updated:Date.now()}:item))}
@@ -235,7 +229,7 @@ export default function CodeWorkspace({skillList,memoryEnabled,memoryNotes,instr
 
  function applyProjectRoot(name:string){
   const found=projects.find(item=>item.name===name&&(!name||name===item.name));
-  setRoot(name);setNativeRoot(!!found&&found.native);setLastPaths([]);
+  setRoot(name);setNativeRoot(!!found&&found.native);
   if(!name)setFiles([]);
   if(!name||!found||!provider.native||!found.path){if(name&&!found?.path)setFiles(old=>old);return}
   void provider.selectWorkspace(found.path).then(async()=>{
@@ -253,7 +247,7 @@ export default function CodeWorkspace({skillList,memoryEnabled,memoryNotes,instr
   setSessions(old=>[next,...old]);setSessionId(next.id);setDraft('');setImages([]);setAttachedFiles([]);setSideOpen(false);
   applyProjectRoot(projectName??'');
  }
- function selectSession(id:string){setSessionId(id);setSideOpen(false);setLastPaths([])}
+ function selectSession(id:string){setSessionId(id);setSideOpen(false)}
  useEffect(()=>{applyProjectRoot(sessions.find(item=>item.id===sessionId)?.project??'')},[sessionId]);
  function deleteSession(id:string){
   const rest=sessions.filter(item=>item.id!==id);
@@ -469,7 +463,8 @@ export default function CodeWorkspace({skillList,memoryEnabled,memoryNotes,instr
       '\n\nNo project folder is attached, so you have no Runner and no files. Describe the change as text and say that it was not applied.'),
     capabilities:mainCapabilities,
     agentMode:agentModeForKey(modelProvider,account),
-    maxSteps:8
+    maxSteps:8,
+    images:attached.length&&modelById(model).images?attached:undefined
    }
   });
   try{
@@ -529,7 +524,6 @@ export default function CodeWorkspace({skillList,memoryEnabled,memoryNotes,instr
    const prompt=[
     'PROJECT: '+(root||'(no project folder attached)'),
     gathered.context,
-    attached.length?'IMAGES: the user attached '+attached.length+' image(s).':'',
     'USER TASK:\n'+task,
     'Use the Runner for every real action. Read a file before you change it. Report only what the Runner returned.'
    ].filter(Boolean).join('\n\n');
@@ -605,57 +599,6 @@ export default function CodeWorkspace({skillList,memoryEnabled,memoryNotes,instr
    logAction('Plan failed: '+message.slice(0,120),{status:'error',error:message});
    setNotice(message);
   }finally{busyLock.current=false;setAgentBusy(false);patchSession(session.id,value=>({...value,status:'idle'}))}
- }
-
- async function persist(changes:Change[]):Promise<number>{
-  if(!nativeRoot||!changes.length)return 0;
-  try{
-   if(soundPermission)playSound('permission');
-   logAction(changes.length===1?'Saving one file change':'Saving '+changes.length+' file changes',{files:changes.map(change=>change.action+': '+change.path)});
-   const result=await provider.workspaceAction<{written:string[];deleted:string[]}>({kind:'apply_changes',changes:changes.map(change=>({action:change.action,path:change.path,...(change.action==='delete'?{}:{content:change.content??''})}))});
-   const touched=[...(result.written??[]),...(result.deleted??[])];
-   logAction('File changes saved',{files:touched});
-   setLastPaths(touched);
-   await listFiles();
-   return touched.length;
-  }catch(error){setNotice('Changes were not applied: '+provider.friendlyError(error));return 0}
- }
-
- async function applyMessage(message:CodeMessage){
-  if(!message.changes?.length||agentBusy)return;
-  if(!nativeRoot){
-   setFiles(old=>{const next=[...old];for(const change of message.changes??[]){if(change.action==='delete'){const index=next.findIndex(file=>file.path===change.path);if(index>=0)next.splice(index,1)}else{const index=next.findIndex(file=>file.path===change.path);if(index>=0)next[index]={path:change.path,text:change.content??''};else next.push({path:change.path,text:change.content??''})}}return next});
-   updateMessage(session.id,message.id,{applied:true});setNotice('Applied to local drafts');return;
-  }
-  const count=await persist(message.changes);
-  if(count){updateMessage(session.id,message.id,{applied:true});setNotice('Applied '+count+' changes')}
- }
-
- async function undoLast(){
-  if(!nativeRoot||!lastPaths.length||agentBusy)return;
-  try{await provider.workspaceAction({kind:'undo_many',paths:[...lastPaths].reverse()});setLastPaths([]);await listFiles();setNotice('Last file operation undone')}
-  catch(error){setNotice(provider.friendlyError(error))}
- }
-
- async function runBuild(recipe:string){
-  if(!nativeRoot||agentBusy||build?.status==='running')return;
-  setLoading(true);const startedAt=Date.now();setBuildElapsed(0);setBuild({status:'running',recipe,output:'',startedAt,elapsed:0});
-  try{
-   const channel=provider.createBuildChannel(event=>{if(event.type==='output')setBuild(old=>old&&old.status==='running'?{...old,output:(old.output+event.text).slice(-60000)}:old)});
-   if(soundPermission)playSound('permission');
-   logAction('Running '+recipe.replaceAll('_',' '),{command:recipe});
-   const result=await provider.workspaceAction<{success?:boolean;stdout?:string;stderr?:string;exitCode?:number;artifacts?:{name:string;size:number;modified:number;kind:string}[]}>({kind:'build',recipe},channel);
-   const output=[result.stdout,result.stderr,'Exit '+String(result.exitCode)].filter(Boolean).join('\n');
-   setBuild({status:result.success?'success':'failed',recipe,output,startedAt,elapsed:Math.floor((Date.now()-startedAt)/1000)});
-   const produced=result.artifacts??[];
-   if(produced.length){
-    const stored=produced.filter(item=>['html','apk','exe'].includes(item.kind)).map(item=>({id:uid(),name:item.name,project:root,size:item.size,modified:item.modified,kind:item.kind}));
-    if(stored.length)try{const raw=JSON.parse(localStorage.getItem('mythos.artifacts')||'[]');const existing=Array.isArray(raw)?raw:[];localStorage.setItem('mythos.artifacts',JSON.stringify([...stored,...existing.filter((item:{name?:string;project?:string})=>!stored.some(next=>next.name===item.name&&next.project===item.project))].slice(0,100)))}catch{}
-    onArtifacts?.();
-   }
-   logAction(result.success?'Build succeeded':'Build failed',{status:result.success?'done':'error',command:recipe,output:output.slice(-4000),error:result.success?undefined:output.slice(-600),durationMs:Date.now()-startedAt});
-  }catch(error){setBuild({status:'failed',recipe,output:String(error),startedAt,elapsed:Math.floor((Date.now()-startedAt)/1000)})}
-  finally{setLoading(false)}
  }
 
  function addCodeImages(list:File[]){
@@ -778,9 +721,9 @@ export default function CodeWorkspace({skillList,memoryEnabled,memoryNotes,instr
     {modeSwitch}
     <div className="code-title"><Folder size={15}/><span>{session.project||'No project'}</span>{nativeRoot&&<small>Local</small>}</div>
     {agentBusy&&<button className="composer-btn" onClick={stopRun}><Square size={12}/>Stop</button>}
-    {lastPaths.length>0&&<button className="composer-btn" onClick={()=>void undoLast()} disabled={agentBusy}>Undo</button>}
     <span style={{flex:1}}/>
-    <button className={'icon-sm'+(chatOpen?' selected':'')} aria-label="Project chat" title="Project chat" onClick={()=>{
+    <button className={'icon-sm'+(chatOpen?' selected':'')} aria-label="Project chat" title={project?'Project chat':'Open a project to discuss it'} disabled={!project} onClick={()=>{
+     if(!project)return;
      if(showPlan)setPlan(null);
      setChatOpen(value=>{
       const next=!value;
@@ -814,21 +757,7 @@ export default function CodeWorkspace({skillList,memoryEnabled,memoryNotes,instr
         {message.models?.length?<span>{[...new Set(message.models)].join(' · ')}</span>:null}
         {message.usage&&<><span>{formatTokens(message.usage.tokens)} tokens</span><span>{message.usage.speed.toFixed(1)} tok/s</span><span>{(message.usage.durationMs/1000).toFixed(1)}s</span></>}
        </div>}
-       {!!message.changes?.length&&<div className="diff-card">
-        <div className="diff-head"><strong>{message.changes.length} file {message.changes.length===1?'change':'changes'}</strong>{message.applied?<span className="badge"><Check size={11}/>Applied</span>:<button className="btn primary" disabled={agentBusy} onClick={()=>void applyMessage(message)}>{nativeRoot?'Apply':'Apply to drafts'}</button>}</div>
-        {message.changes.map(change=><details className="diff-file" key={change.action+change.path}>
-         <summary><span className={'diff-tag '+change.action}>{change.action}</span><span>{change.path}</span></summary>
-         {change.action!=='delete'&&<pre>{(change.content??'').slice(0,6000)}</pre>}
-        </details>)}
-       </div>}
-       {message.recipe&&<div className="build-card"><Play size={14}/><span><strong>Suggested check</strong><small>{message.recipe.replaceAll('_',' ')} · runs locally</small></span><button className="btn" disabled={!nativeRoot||agentBusy||build?.status==='running'} onClick={()=>void runBuild(message.recipe!)}>Run</button></div>}
       </article>)}
-     {build&&<div className="build-card">
-      <i className={'code-dot '+(build.status==='running'?'working':build.status==='failed'?'error':'')} style={build.status==='success'?{background:'#6fbf95'}:undefined}/>
-      <span><strong>{build.status==='running'?'Building':build.status==='success'?'Build succeeded':'Build failed'}</strong><small>{build.recipe.replaceAll('_',' ')} · {build.status==='running'?buildElapsed:build.elapsed}s</small></span>
-      {build.status!=='running'&&<button className="btn" onClick={()=>setBuild(null)}>Dismiss</button>}
-      <pre>{build.output.slice(-2500)}</pre>
-     </div>}
     </div>}
    </div>
 

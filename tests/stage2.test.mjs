@@ -57,6 +57,11 @@ test('tool permissions come from the agent type and its capabilities',()=>{
  assert.equal(opAllowed('run_command','code',caps),false);
  assert.equal(opAllowed('write_file','text',caps),false);
  assert.equal(opAllowed('read_file','code',caps,['list_dir']),false);
+ /* Every operation the Rust Runner implements must pass the frontend allowlist. */
+ for(const op of ['append_file','delete_dir','make_dir','move_file','rename_file']){
+  assert.equal(opAllowed(op,'code',caps),true,op+' is allowed with the files capability');
+ }
+ assert.equal(opAllowed('delete_dir','code',{...caps,files:false}),false);
 });
 
 test('runner results for the model are truncated and keep errors exact',()=>{

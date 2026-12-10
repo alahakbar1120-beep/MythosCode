@@ -113,7 +113,7 @@ impl Ctx {
                 match self.policy {
                     Policy::Always => "Ask everything",
                     Policy::Important => "Ask important",
-                    Policy::FullWorkspace => "Full access (not used)"
+                    Policy::FullWorkspace => "Full access"
                 }
             ))
             .title("Mythos Code - permission required")

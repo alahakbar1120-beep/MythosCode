@@ -32,7 +32,7 @@ export type EnvironmentInfo={tools:{name:string;path:string}[];execution:{shell:
 export const runnerEnvironments=()=>invoke<EnvironmentInfo>('runner_environments');
 
 export const runnerOps=[
- 'read_file','list_dir','search_files','write_file','edit_file','delete_file','make_dir',
+ 'read_file','list_dir','search_files','write_file','append_file','edit_file','delete_file','delete_dir','make_dir',
  'move_file','rename_file','run_command','install_dependencies','run_tests','build_app',
  'download_file','extract_archive'
 ] as const;
@@ -41,8 +41,8 @@ export type RunnerOpName=typeof runnerOps[number];
 export const readOnlyOps:readonly string[]=['read_file','list_dir','search_files'];
 
 const opCapability:Record<string,keyof AgentCapabilities>={
- read_file:'files',list_dir:'files',search_files:'files',write_file:'files',edit_file:'files',
- delete_file:'files',make_dir:'files',move_file:'files',rename_file:'files',
+ read_file:'files',list_dir:'files',search_files:'files',write_file:'files',append_file:'files',edit_file:'files',
+ delete_file:'files',delete_dir:'files',make_dir:'files',move_file:'files',rename_file:'files',
  run_command:'commands',install_dependencies:'dependencies',run_tests:'tests',build_app:'builds',
  download_file:'downloads',extract_archive:'downloads'
 };
@@ -61,8 +61,10 @@ const toolDocs=[
  ['read_file','{"op":"read_file","path":"src/App.tsx"}','Read a text file in the project.'],
  ['search_files','{"op":"search_files","query":"permission policy"}','Search project text files and return the best matches.'],
  ['write_file','{"op":"write_file","path":"src/new.ts","content":"..."}','Create or replace a file with the full content.'],
+ ['append_file','{"op":"append_file","path":"notes.md","content":"..."}','Add text to the end of a file.'],
  ['edit_file','{"op":"edit_file","path":"src/App.tsx","search":"old text","replace":"new text"}','Replace one exact, unique text block in a file.'],
  ['delete_file','{"op":"delete_file","path":"src/old.ts"}','Delete one file. A backup is kept.'],
+ ['delete_dir','{"op":"delete_dir","path":"src/legacy"}','Delete one folder inside the project. Backups are kept.'],
  ['make_dir','{"op":"make_dir","path":"src/lib"}','Create a folder.'],
  ['move_file','{"op":"move_file","from":"a.ts","to":"src/a.ts"}','Move or rename a file or folder.'],
  ['run_command','{"op":"run_command","command":"npm run build","timeoutMs":180000}','Run a real command from the project root.'],
