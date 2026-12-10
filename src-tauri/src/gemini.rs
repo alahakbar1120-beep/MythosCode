@@ -85,6 +85,7 @@ pub async fn gemini_generate(app: AppHandle, state: State<'_,AppState>, request_
             "properties": {
                 "message": {"type": "STRING"},
                 "summary": {"type": "STRING"},
+                "title": {"type": "STRING"},
                 "questions": {
                     "type": "ARRAY",
                     "items": {
@@ -113,8 +114,8 @@ pub async fn gemini_generate(app: AppHandle, state: State<'_,AppState>, request_
                     }
                 }
             },
-            "required": ["message", "summary", "changes", "questions", "recommendedRecipe"],
-            "propertyOrdering": ["message", "summary", "questions", "changes", "recommendedRecipe"]
+            "required": ["message", "title", "summary", "changes", "questions", "recommendedRecipe"],
+            "propertyOrdering": ["message", "title", "summary", "questions", "changes", "recommendedRecipe"]
         }
     });
     let thinking = match effort.as_str() {

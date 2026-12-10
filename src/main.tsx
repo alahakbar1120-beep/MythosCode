@@ -5,4 +5,6 @@ import './styles.css';
 import './desktop.css';
 import './interface.css';
 import './app.css';
+import './stage1.css';
+import './stage2.css';
 createRoot(document.getElementById('root')!).render(<React.StrictMode><App /></React.StrictMode>);

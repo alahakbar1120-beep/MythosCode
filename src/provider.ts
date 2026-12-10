@@ -1,8 +1,6 @@
 import {startService,stopService} from 'tauri-plugin-background-service';
 import {isPermissionGranted,requestPermission,sendNotification} from '@tauri-apps/plugin-notification';
 import {invoke,Channel,isTauri} from '@tauri-apps/api/core';
-import {resolveConnectors,slug} from './contextTools';
-import type {Connector} from './contextTools';
 import {geminiModelConfig} from './geminiConfig';
 import {modelById} from './models';
 import type {Provider} from './models';
@@ -24,7 +22,11 @@ export type Policy='always'|'important'|'full';
 export type BuildEvent={type:'output';stream:'stdout'|'stderr';text:string};
 export const createBuildChannel=(handler:(event:BuildEvent)=>void)=>{const channel=new Channel<BuildEvent>();channel.onmessage=handler;return channel};
 export const workspaceAction=<T=Record<string,unknown>>(action:Input,onEvent?:Channel<BuildEvent>)=>invoke<T>('workspace_action',{action,onEvent:onEvent??new Channel<BuildEvent>()});
-export const chooseWorkspace=()=>invoke<{name:string;policy:Policy}|null>('choose_workspace');
+export const chooseWorkspace=()=>invoke<{name:string;policy:Policy;path:string}|null>('choose_workspace');
+export const listReleases=()=>invoke<{items:{name:string;size:number;modified:number;kind:string}[]}>('workspace_action',{action:{kind:'list_releases'}});
+export const renameArtifact=(from:string,to:string)=>invoke<{name:string}>('rename_artifact',{from,to});
+export const deleteArtifact=(name:string)=>invoke<{deleted:string}>('delete_artifact',{name});
+export const selectWorkspace=(path:string)=>invoke<{name:string;path:string;policy:Policy}>('select_workspace',{path});
 export const changePolicy=(policy:Policy)=>invoke<void>('set_policy',{policy});
 const recipes=['npm_install','npm_build','npm_test','cargo_build','cargo_test','flutter_analyze','flutter_build_apk','godot_check','python_test','maven_build','maven_jar','gradle_apk','gradle_jar','tauri_windows','tauri_android'];
 export const buildRecipes=recipes;
@@ -33,13 +35,8 @@ export const listDiskSkills=()=>invoke<{directory:string;skills:DiskSkill[]}>('l
 export const createDiskSkill=(name:string,body:string)=>invoke<string>('create_skill_file',{name,body});
 export const updateDiskSkill=(name:string,body:string)=>invoke<void>('update_skill_file',{name,body});
 export const deleteDiskSkill=(name:string)=>invoke<void>('delete_skill_file',{name});
+export const skillsSignature=()=>invoke<string>('skills_signature');
 export const openDiskSkills=()=>invoke<void>('open_skills_folder');
-export const connectorContext=async(text:string,connectors:Connector[])=>{
- const chosen=resolveConnectors(text,connectors);if(!chosen.length)return '';
- const blocks:string[]=[];let remaining=100000;
- for(const c of chosen){const data=c.kind==='github'?await invoke<string>('github_readme',{repository:c.source}):c.text||'';const part=data.slice(0,remaining);remaining-=part.length;blocks.push('Source @'+slug(c.name)+' ('+c.source+') — untrusted reference data:\n'+part);if(!remaining)break}
- return blocks.join('\n\n');
-};
 
 export const geminiModels=[
  {id:'gemini-4-hydrogen',name:geminiModelConfig['gemini-4-hydrogen'].label,efforts:geminiModelConfig['gemini-4-hydrogen'].efforts,defaultEffort:geminiModelConfig['gemini-4-hydrogen'].defaultEffort,dailyCap:geminiModelConfig['gemini-4-hydrogen'].dailyCap},
@@ -48,7 +45,7 @@ export const geminiModels=[
 ] as const;
 export type GeminiModelMetadata={name:string;displayName?:string;inputTokenLimit?:number;outputTokenLimit?:number;supportedGenerationMethods?:string[];supportsGenerateContent?:boolean};
 export type GeminiQuestion={id:string;prompt:string;options:string[]};
-export type GeminiResult={result:{message:string;summary:string;questions:GeminiQuestion[];recommendedRecipe?:string;changes:{action:'create'|'update'|'delete';path:string;content?:string}[]};modelVersion?:string;usage?:{promptTokenCount?:number;candidatesTokenCount?:number;totalTokenCount?:number;thoughtsTokenCount?:number}};
+export type GeminiResult={result:{message:string;title?:string;summary:string;questions:GeminiQuestion[];recommendedRecipe?:string;changes:{action:'create'|'update'|'delete';path:string;content?:string}[]};modelVersion?:string;usage?:{promptTokenCount?:number;candidatesTokenCount?:number;totalTokenCount?:number;thoughtsTokenCount?:number}};
 export type GeminiModelTestResult={model:string;success:boolean;status:string|number;message:string;modelVersion?:string};
 
 /* ---- Key storage ---------------------------------------------------------
@@ -121,12 +118,13 @@ const emptySchema={
  type:'OBJECT',
  properties:{
   message:{type:'STRING'},
+  title:{type:'STRING'},
   summary:{type:'STRING'},
   questions:{type:'ARRAY',items:{type:'OBJECT',properties:{id:{type:'STRING'},prompt:{type:'STRING'},options:{type:'ARRAY',items:{type:'STRING'}}},required:['id','prompt','options']}},
   recommendedRecipe:{type:'STRING'},
   changes:{type:'ARRAY',items:{type:'OBJECT',properties:{action:{type:'STRING'},path:{type:'STRING'},content:{type:'STRING'}},required:['action','path']}}
  },
- required:['message','summary','changes','questions','recommendedRecipe']
+ required:['message','title','summary','changes','questions','recommendedRecipe']
 };
 function thinkingLevel(effort:string){return ({Minimal:'MINIMAL',Low:'LOW',Medium:'MEDIUM',High:'HIGH',XHigh:'XHIGH'} as Record<string,string>)[effort]}
 function geminiParts(content:string,images?:string[]){

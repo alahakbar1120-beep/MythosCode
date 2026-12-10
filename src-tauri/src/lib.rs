@@ -1,18 +1,19 @@
 mod workspace;
-mod connectors;
 mod skills;
 mod gemini;
 mod keys;
 mod http_proxy;
-use std::collections::VecDeque;
-use std::sync::{atomic::AtomicBool, Mutex};
+mod runner;
+use std::collections::{HashMap,VecDeque};
+use std::sync::{atomic::AtomicBool,Arc,Mutex};
 use serde_json::Value;
 #[derive(Default)]
 pub struct AppState {
-    workspace: Mutex<Option<std::path::PathBuf>>,
-    policy: Mutex<workspace::Policy>,
-    action_busy: AtomicBool,
-    gemini_requests: Mutex<VecDeque<String>>,
+    pub(crate) workspace: Mutex<Option<std::path::PathBuf>>,
+    pub(crate) policy: Mutex<workspace::Policy>,
+    pub(crate) action_busy: AtomicBool,
+    pub(crate) gemini_requests: Mutex<VecDeque<String>>,
+    pub(crate) runner_cancels: Mutex<HashMap<String,Arc<AtomicBool>>>,
 }
 struct ActiveService;
 #[async_trait::async_trait]
@@ -31,7 +32,7 @@ pub fn run() {
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_background_service::init_with_service(|| ActiveService))
         .manage(AppState::default())
-        .invoke_handler(tauri::generate_handler![workspace::choose_workspace, workspace::set_policy, workspace::workspace_action, connectors::github_readme, skills::list_skills, skills::create_skill_file, skills::update_skill_file, skills::delete_skill_file, skills::open_skills_folder, gemini::list_gemini_accounts, gemini::save_gemini_account, gemini::delete_gemini_account, gemini::gemini_generate, gemini::gemini_chat, gemini::inspect_gemini_models, gemini::test_gemini_models, gemini::test_gemini_key, http_proxy::http_fetch])
+        .invoke_handler(tauri::generate_handler![workspace::choose_workspace, workspace::select_workspace, workspace::set_policy, workspace::workspace_action, skills::list_skills, skills::skills_signature, skills::create_skill_file, skills::update_skill_file, skills::delete_skill_file, skills::open_skills_folder, gemini::list_gemini_accounts, gemini::save_gemini_account, gemini::delete_gemini_account, gemini::gemini_generate, gemini::gemini_chat, gemini::inspect_gemini_models, gemini::test_gemini_models, gemini::test_gemini_key, http_proxy::http_fetch, workspace::rename_artifact, workspace::delete_artifact, runner::runner_op, runner::runner_cancel, runner::runner_environments])
         .run(tauri::generate_context!())
         .expect("MythicAI runtime failed");
 }

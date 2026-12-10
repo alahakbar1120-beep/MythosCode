@@ -1,42 +1,47 @@
 # Mythos Code
 
-![Version](https://img.shields.io/badge/version-1.3.0-blue)
+![Version](https://img.shields.io/badge/version-1.4.0-blue)
 ![Platform](https://img.shields.io/badge/platform-Windows%20x64-0078D6)
 ![Tauri](https://img.shields.io/badge/Tauri-2-FFC131)
 ![React](https://img.shields.io/badge/React-19-61DAFB)
 ![Build](https://img.shields.io/badge/build-GitHub%20Actions-2088FF)
 
-Mythos Code is a Windows desktop app for chat and coding with AI. It keeps one model request per send. It never runs hidden tool loops.
+Mythos Code is a Windows desktop app for chat and coding with AI. A normal Code task makes exactly one model request. Agent Mode is an explicit opt-in and counts every request it makes.
 
 [Download the latest release](https://github.com/alahakbar1120-beep/MythosCode/releases/latest)
 
-## What is new in 1.3.0
+## What is new in 1.4.0
 
-- Usage panel in Settings shows today, yesterday, last week, last month and all time.
-- Token counter now includes chat reasoning and answer tokens for all chats.
-- Every AI reply still shows tokens spent, tok/s and response time.
-- The app still uses one model request per send in Chat and Code.
-- NVIDIA and Groq keys still route through the desktop bridge to avoid browser CORS limits.
-- Gemini code mode still sends XHigh as HIGH.
-- Empty project folders are still supported in Chat and Code.
-- Final error and code leftovers were reviewed and covered by the existing test set.
+- Real project Runner in Rust: read, create, edit, delete, move files, list folders, search, run commands, install, test, build, download files and unpack archives.
+- Every Runner operation returns a structured result and sends real events to the Activity Log.
+- Commands run from the project root through `cmd.exe` on Windows or `/bin/sh` elsewhere. Timeouts, output limits and real cancellation are enforced.
+- Single Request stays the default. Agent Mode is a separate switch for each saved provider key and runs a real adaptive loop.
+- Project chat sidebar: discussion only, separate history and panel state for each project.
+- `/plan` builds an editable implementation plan in the right sidebar. Approve starts the Code agent at once. Reject sends nothing.
+- `@` inserts a real project file or folder reference, and the file content is read into the request.
+- Settings → Agents: create agents, choose Code or Text type, provider, key, model, reasoning level and capabilities.
+- Agent chains: up to five agents, run in order, each with its own provider and model.
+- `!code` and `!prompt` change the main role. `$agent` and `$chain` run agents after the main response.
+- One autocomplete for `/`, `@`, `$` and `!` with keyboard, mouse and touch selection.
+- Every reply shows how many model requests it actually used. Local Runner actions use none.
 
 ## Features
 
 ### Chat
 
 - One Gemini request per message.
-- Local history, attachments, instructions and memory cards.
+- Local history, attachments, one shared instructions field and AI memory notes.
 - Multiple named API keys per provider.
-- Artifacts and connectors.
+- Generated artifacts (.html, .apk, .exe) with rename and delete.
 
 ### Code
 
-- One structured model response per task.
-- Local project files only. The model has no direct filesystem or shell access.
-- Apply proposed changes after review.
-- Run allowlisted build recipes locally.
-- Permission modes: ask everything, ask important, full access.
+- One structured model response per task by default.
+- Local project files only. The model asks the Runner; it has no direct filesystem or shell access.
+- A real Runner with file operations, commands, tests, builds, downloads and archives.
+- Apply proposed changes after review when the model returns a change list.
+- Permission modes: ask everything, ask important, full access. All three keep the workspace boundary.
+- Project chat, `/plan`, `@` references, agents, chains and `!` roles.
 
 ### Providers
 
@@ -57,7 +62,7 @@ Each model uses a key from its own provider.
 
 ### Interface
 
-- Theme presets: Graphite, dark and warm variants
+- Theme presets: Mythos, Claude and Codex (dark and light tone for each)
 - Tone: dark, light, system
 - Font: system, serif, mono
 - Text size and interface scale
@@ -66,7 +71,7 @@ Each model uses a key from its own provider.
 ## Download and install
 
 1. Open the [Releases page](https://github.com/alahakbar1120-beep/MythosCode/releases).
-2. Download `Mythos-Code-1.3.0-Setup.exe` or `Mythos-Code-1.3.0.exe`.
+2. Download `Mythos-Code-1.4.0-Setup.exe` or `Mythos-Code-1.4.0.exe`.
 3. Run the installer. The installer is unsigned, so Windows may show a SmartScreen warning.
 4. Add an API key in Settings.
 

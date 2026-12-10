@@ -40,6 +40,24 @@ pub async fn list_skills(app: AppHandle) -> Result<Value> {
     Ok(json!({"directory": root.to_string_lossy(), "skills": skills}))
 }
 
+/* A cheap fingerprint of the Skills folder: file names, sizes and modified
+   times. The frontend polls this and only rereads the files when it changes. */
+#[tauri::command]
+pub async fn skills_signature(app: AppHandle) -> Result<String> {
+    let root = directory(&app)?;
+    let mut parts: Vec<String> = Vec::new();
+    for entry in fs::read_dir(&root).map_err(crate::err)? {
+        let entry = entry.map_err(crate::err)?;
+        let kind = match entry.file_type() { Ok(value) => value, Err(_) => continue };
+        if !kind.is_file() || kind.is_symlink() || entry.path().extension().and_then(|x| x.to_str()) != Some("md") { continue; }
+        let metadata = match entry.metadata() { Ok(value) => value, Err(_) => continue };
+        let modified = metadata.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_millis()).unwrap_or(0);
+        parts.push(format!("{}:{}:{}", entry.file_name().to_string_lossy(), metadata.len(), modified));
+    }
+    parts.sort();
+    Ok(parts.join("|"))
+}
+
 #[tauri::command]
 pub async fn create_skill_file(app: AppHandle, name: String, body: String) -> Result<String> {
     if body.len() as u64 > MAX_SKILL_BYTES { return Err("Skill file is larger than 64 KiB.".into()); }

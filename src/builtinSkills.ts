@@ -50,7 +50,21 @@ Answer from evidence, not memory. Every statement about the system must trace to
 - Do not widen scope silently; report a bigger problem and ask.
 - Do not declare work complete while an obligation check has not run.`;
 
+/* /compact is handled inside the application: typing it and pressing Enter
+   compacts the chat with local rules. No model request is made and the body
+   below is never sent to a provider. */
+const compact=`# Compact
+
+Reduce the conversation length without losing what matters.
+
+- Runs locally in Mythos. No model request, no waiting state.
+- Keeps requirements, decisions, constraints, technical details and unfinished work.
+- Drops repeated text, greetings and long code that is no longer needed.
+- Keeps the most recent messages unchanged.
+- The context indicator updates at once.`;
+
 export const builtinSkills:SkillRef[]=[
  {name:'unslop',body:unslop,enabled:true},
- {name:'deep',body:deep,enabled:true}
+ {name:'deep',body:deep,enabled:true},
+ {name:'compact',body:compact,enabled:true}
 ];

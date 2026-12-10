@@ -11,9 +11,14 @@
 7. Review the proposals, apply them to drafts, then use **Save all**. Every disk write has a local backup.
 8. Select a predefined Build & Test recipe and press **Run build**. The local runner asks for OS approval and shows the running/completed state and captured output.
 
-## Local runner contract
+## Local runner contract (1.4)
 
-- Each Code Send makes exactly one Gemini generateContent call. A one-use request ID is enforced in the native backend; duplicate calls with the same ID are rejected and there are no automatic retries.
+- The Runner is a Rust module. The model requests actions; the application validates and performs them inside the selected project folder. Supported operations: read, create, edit, delete, move/rename, make folder, list, search, run command, install dependencies, run tests, build, download and unpack archive.
+- Commands run from the project root through `cmd.exe /D /S /C` on Windows or `/bin/sh -c` elsewhere. Timeouts stop the process tree, each output stream is capped at 128 KiB, and Stop cancels the running command.
+- Downloads check the HTTP status, the size and the saved file. A downloaded executable is never started. Archives are unpacked only inside the project, without links, with a size limit.
+- Every operation writes a line to `runner-audit.jsonl` in the app data folder and sends real events to the Activity Log.
+- A normal Code Send makes exactly one model request. Agent Mode, when a key opts in, makes one real request per adaptive step and the reply shows the real count. Local Runner actions make no model request.
+- Each Code Send uses a one-use request ID in the native backend; duplicate calls with the same ID are rejected and there are no automatic retries.
 - A clarification card is returned in that same response. Sending the answers is a new Send and consumes one additional request from the same account/model cap.
 - Project search, file reads, project summary reads/writes, apply/delete operations and build/test recipes are local and do not call Gemini.
 - Only application-defined recipes can be run. A task file cannot add shell commands or grant execution permission.

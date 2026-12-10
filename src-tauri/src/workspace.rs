@@ -16,7 +16,7 @@ fn blocked(s:&str)->bool{
     matches!(l.as_str(),".git"|"node_modules"|"target"|"dist"|"build"|".gradle"|".idea"|".ssh"|".aws"|".gnupg"|".config"|".npmrc"|".netrc"|".git-credentials"|"credentials.json"|"secrets.json")
     || l==".env" || l.starts_with(".env.") || l==".mythos" || l=="releases" || [".pem",".key",".p12",".pfx",".keystore",".jks"].iter().any(|x|l.ends_with(*x))
 }
-fn relative(root:&Path,input:&str,create:bool)->Result<PathBuf>{
+pub(crate) fn relative(root:&Path,input:&str,create:bool)->Result<PathBuf>{
     if input.len()>600||input.is_empty()||input.contains('\\')||input.contains(':'){return Err("Use a relative path with forward slashes.".into())}
     let mut current=root.to_path_buf();
     for component in Path::new(input).components(){
@@ -66,7 +66,7 @@ fn metadata_file(root:&Path,create:bool)->Result<PathBuf>{
     if let Ok(meta)=fs::symlink_metadata(&file){if meta.file_type().is_symlink()||!meta.is_file(){return Err("Project summary is not a regular file.".into())}}
     Ok(file)
 }
-fn search_project(root:&Path,query:&str)->Result<Value>{
+pub(crate) fn search_project(root:&Path,query:&str)->Result<Value>{
     let terms:Vec<String>=query.to_lowercase().split_whitespace()
         .map(|s|s.trim_matches(|c:char|!c.is_alphanumeric()).to_owned())
         .filter(|s|s.chars().count()>2)
@@ -124,7 +124,7 @@ fn backup_dir(app:&AppHandle,root:&Path)->Result<PathBuf>{
     let dir=app.path().app_data_dir().map_err(err)?.join("workspace-backups").join(format!("{:016x}",h.finish()));
     fs::create_dir_all(&dir).map_err(err)?;Ok(dir)
 }
-fn backup_change(app:&AppHandle,root:&Path,path:&Path,relative_path:&str,existed:bool)->Result<()>{
+pub(crate) fn backup_change(app:&AppHandle,root:&Path,path:&Path,relative_path:&str,existed:bool)->Result<()>{
     let dir=backup_dir(app,root)?;
     let stamp=SystemTime::now().duration_since(UNIX_EPOCH).map_err(err)?.as_millis();
     let id=format!("{:020}-{}",stamp,uuid::Uuid::new_v4());
@@ -173,12 +173,32 @@ pub async fn choose_workspace(app:AppHandle,state:State<'_,AppState>)->Result<Va
         if root.parent().is_none()||!root.is_dir(){return Err("Choose a specific project folder, not an entire drive.".into())}
         if app.path().home_dir().ok().and_then(|p|p.canonicalize().ok()).as_ref()==Some(&root){return Err("Choose a project folder rather than your entire home directory.".into())}
         let name=root.file_name().map(|s|s.to_string_lossy().to_string()).unwrap_or("Workspace".into());
+        let path=root.to_string_lossy().to_string();
         *state.workspace.lock().map_err(err)?=Some(root);
         *state.policy.lock().map_err(err)?=Policy::Always;
-        Ok(json!({"name":name,"policy":"always"}))
+        Ok(json!({"name":name,"policy":"always","path":path}))
     }
 }
 use tauri::Manager;
+/* Restore a saved project folder without showing the folder dialog. The path
+   is canonicalized and must be an existing directory that is not a drive
+   root. No file is read or written here, so no approval is needed. */
+#[tauri::command]
+pub async fn select_workspace(state:State<'_,AppState>,path:String)->Result<Value>{
+    #[cfg(mobile)]
+    {let _=(state,path);return Err("Native folder access is not implemented on Android yet.".into())}
+    #[cfg(not(mobile))]
+    {
+        let root=PathBuf::from(&path).canonicalize().map_err(|_|"This project folder is not available.".to_string())?;
+        if !root.is_dir(){return Err("This project folder is not available.".into())}
+        if root.parent().is_none(){return Err("Choose a specific project folder, not an entire drive.".into())}
+        let name=root.file_name().map(|s|s.to_string_lossy().to_string()).unwrap_or("Workspace".into());
+        let clean=root.to_string_lossy().to_string();
+        *state.workspace.lock().map_err(err)?=Some(root);
+        *state.policy.lock().map_err(err)?=Policy::Always;
+        Ok(json!({"name":name,"path":clean,"policy":"always"}))
+    }
+}
 #[tauri::command]
 pub async fn set_policy(app:AppHandle,state:State<'_,AppState>,policy:String)->Result<()>{
     if state.action_busy.load(Ordering::SeqCst){return Err("Finish the active action before changing permissions.".into())}
@@ -330,6 +350,44 @@ fn list_release_artifacts(root:&Path)->Result<Value>{
     }
     items.sort_by(|a,b|b.get("modified").and_then(Value::as_u64).cmp(&a.get("modified").and_then(Value::as_u64)));
     Ok(json!({"items":items}))
+}
+
+/* Only real generated outputs are treated as artifacts. A file must sit in the
+   Releases folder, have a supported extension and a plain file name. */
+fn artifact_name(value:&str)->Result<String>{
+    let trimmed=value.trim();
+    if trimmed.is_empty()||trimmed.len()>160||trimmed.contains('/')||trimmed.contains('\\')||trimmed.contains(':')||trimmed.contains("..")||trimmed.starts_with('.')||trimmed.chars().any(|c|c.is_control()){
+        return Err("Use a plain file name for an artifact.".into())
+    }
+    let ext=Path::new(trimmed).extension().and_then(|x|x.to_str()).unwrap_or("").to_ascii_lowercase();
+    if !["html","apk","exe"].contains(&ext.as_str()){return Err("Artifacts are .html, .apk or .exe files.".into())}
+    Ok(trimmed.to_owned())
+}
+#[tauri::command]
+pub async fn rename_artifact(state:State<'_,AppState>,from:String,to:String)->Result<Value>{
+    let root=state.workspace.lock().map_err(err)?.clone().ok_or("Choose a project folder first.")?;
+    let source=artifact_name(&from)?;
+    let target=artifact_name(&to)?;
+    if Path::new(&source).extension().and_then(|x|x.to_str()).map(|x|x.to_ascii_lowercase())!=Path::new(&target).extension().and_then(|x|x.to_str()).map(|x|x.to_ascii_lowercase()){
+        return Err("Keep the same file extension.".into())
+    }
+    let dir=releases_path(&root,false)?;
+    let old=dir.join(&source);
+    let new=dir.join(&target);
+    if !old.is_file(){return Err("This artifact no longer exists in Releases.".into())}
+    if new.exists(){return Err("An artifact with this name already exists.".into())}
+    fs::rename(&old,&new).map_err(err)?;
+    Ok(json!({"name":target,"renamedFrom":source}))
+}
+#[tauri::command]
+pub async fn delete_artifact(state:State<'_,AppState>,name:String)->Result<Value>{
+    let root=state.workspace.lock().map_err(err)?.clone().ok_or("Choose a project folder first.")?;
+    let file=artifact_name(&name)?;
+    let dir=releases_path(&root,false)?;
+    let path=dir.join(&file);
+    if !path.is_file(){return Err("This artifact no longer exists in Releases.".into())}
+    fs::remove_file(path).map_err(err)?;
+    Ok(json!({"deleted":file}))
 }
 
 #[tauri::command]
