@@ -1,6 +1,7 @@
 import * as React from 'react';
 import {useEffect,useMemo,useRef,useState} from 'react';
 import * as provider from './provider';
+import {getCurrentWebview} from '@tauri-apps/api/webview';
 import {models,modelsOf,modelById,providerName,readUsage} from './models';
 import type {Provider} from './models';
 import RichMessage from './RichMessage';
@@ -125,6 +126,7 @@ export default function CodeWorkspace({skillList,memoryEnabled,memoryNotes,instr
  const [newProjectOpen,setNewProjectOpen]=useState(false);
  const [pending,setPending]=useState<{name:string;folder:string;entries:Entry[];path?:string}>({name:'',folder:'',entries:[]});
  const [dropActive,setDropActive]=useState(false);
+ const [dragNativeDrop,setDragNativeDrop]=useState(false);
  const [loading,setLoading]=useState(false);
  const [sideOpen,setSideOpen]=useState(false);
  const [confirmBox,setConfirmBox]=useState<Confirm|null>(null);
@@ -221,18 +223,20 @@ export default function CodeWorkspace({skillList,memoryEnabled,memoryNotes,instr
   }).catch(error=>setNotice(provider.friendlyError(error)));
   if(runnerAvailable)void runnerEnvironments().then(info=>setEnvironments(info.tools)).catch(()=>{});
  },[]);
+ useEffect(()=>{if(!provider.native)return;let alive=true;let off:(()=>void)|undefined;getCurrentWebview().onDragDropEvent(event=>{const p=event.payload;if(p.type==='drop'&&p.paths.length){setDragNativeDrop(true);void acceptDroppedPath(p.paths[0]);setTimeout(()=>setDragNativeDrop(false),900)}else if(p.type==='enter'||p.type==='over')setDragNativeDrop(true);else setDragNativeDrop(false)}).then(f=>{if(alive)off=f;else f()}).catch(()=>{});return()=>{alive=false;off?.()}},[]);
  useEffect(()=>{if(!notice)return;const timer=setTimeout(()=>setNotice(''),3200);return()=>clearTimeout(timer)},[notice]);
  useEffect(()=>{if(scrollRef.current)scrollRef.current.scrollTop=scrollRef.current.scrollHeight},[session?.messages.length,session?.messages.at(-1)?.text,agentBusy]);
 
  function patchSession(id:string,fn:(value:WorkSession)=>WorkSession){setSessions(old=>old.map(item=>item.id===id?{...fn(item),updated:Date.now()}:item))}
  function updateMessage(id:string,messageId:string,patch:Partial<CodeMessage>){patchSession(id,value=>({...value,messages:value.messages.map(message=>message.id===messageId?{...message,...patch}:message)}))}
 
- function applyProjectRoot(name:string){
+ function applyProjectRoot(name:string,pathOverride?:string){
   const found=projects.find(item=>item.name===name&&(!name||name===item.name));
-  setRoot(name);setNativeRoot(!!found&&found.native);
+  const path=pathOverride??found?.path;
+  setRoot(name);setNativeRoot(!!found&&found.native||!!pathOverride);
   if(!name)setFiles([]);
-  if(!name||!found||!provider.native||!found.path){if(name&&!found?.path)setFiles(old=>old);return}
-  void provider.selectWorkspace(found.path).then(async()=>{
+  if(!name||!provider.native||!path){if(name&&!path)setFiles(old=>old);return}
+  void provider.selectWorkspace(path).then(async()=>{
    /* select_workspace resets the native policy to Ask everything, so the
       selected mode is sent again after the folder is restored. */
    if(policy!=='always')await provider.changePolicy(policy).catch(()=>{});
@@ -248,7 +252,7 @@ export default function CodeWorkspace({skillList,memoryEnabled,memoryNotes,instr
   applyProjectRoot(projectName??'');
  }
  function selectSession(id:string){setSessionId(id);setSideOpen(false)}
- useEffect(()=>{applyProjectRoot(sessions.find(item=>item.id===sessionId)?.project??'')},[sessionId]);
+ useEffect(()=>{applyProjectRoot(sessions.find(item=>item.id===sessionId)?.project??'')},[sessionId,projects.length]);
  function deleteSession(id:string){
   const rest=sessions.filter(item=>item.id!==id);
   if(!rest.length)rest.push({id:uid(),title:'New chat',messages:[],updated:Date.now()});
@@ -262,6 +266,27 @@ export default function CodeWorkspace({skillList,memoryEnabled,memoryNotes,instr
    const result=await provider.workspaceAction<{files:string[]}>({kind:'list'});
    setFiles(result.files.map(path=>({path,text:''})));
   }catch(error){setNotice(provider.friendlyError(error))}
+ }
+
+ async function selectNativeFolder(name?:string){
+  if(!provider.native){setNotice('Open a folder in the desktop app.');return}
+  if(agentBusy||loading)return;
+  setLoading(true);
+  try{
+   const chosen=await provider.chooseWorkspace();
+   if(!chosen)return;
+   const projectName=name||chosen.name;
+   const path=(chosen as {path?:string}).path;
+   setRoot(projectName);setNativeRoot(true);setPolicy('always');
+   const result=await provider.workspaceAction<{files:string[]}>({kind:'list'});
+   setFiles(result.files.map(filePath=>({path:filePath,text:''})));
+   setProjects(old=>old.some(item=>item.name===projectName)?old.map(item=>item.name===projectName?{...item,native:true,path:path??item.path}:item):[...old,{id:uid(),name:projectName,native:true,path}]);
+   const next:WorkSession={id:uid(),title:'New chat',project:projectName,messages:[],updated:Date.now(),status:'idle'};
+   setSessions(old=>[next,...old]);setSessionId(next.id);
+   setNewProjectOpen(false);
+   setNotice(projectName+' · '+result.files.length+' files');
+  }catch(error){setNotice(provider.friendlyError(error))}
+  finally{setLoading(false)}
  }
 
  async function openFolder(name?:string){
@@ -303,7 +328,7 @@ export default function CodeWorkspace({skillList,memoryEnabled,memoryNotes,instr
   const name=(pending.name||pending.folder).trim();
   if(!name)return;
   const native=!!pending.folder;
-  setProjects(old=>old.some(item=>item.name===name)?old:[...old,{id:uid(),name,native,path:pending.path}]);
+  setProjects(old=>old.some(item=>item.name===name)?old.map(item=>item.name===name?{...item,native,path:pending.path??item.path}:item):[...old,{id:uid(),name,native,path:pending.path}]);
   setRoot(native?pending.folder:name);
   setNativeRoot(native);
   setFiles(native?files:pending.entries);
@@ -311,8 +336,16 @@ export default function CodeWorkspace({skillList,memoryEnabled,memoryNotes,instr
   setSessions(old=>[next,...old]);setSessionId(next.id);
   setNewProjectOpen(false);setPending({name:'',folder:'',entries:[]});
   setSideOpen(false);
+  if(native&&pending.path)applyProjectRoot(name,pending.path);
   if(!native&&!pending.entries.length)setNotice('Open the folder to load its files.');
  }
+
+ async function acceptDroppedPath(full:string){
+   const parts=full.split(/[\\/]+/).filter(Boolean);
+   const folderName=parts.at(-1)||'Dropped project';
+   setPending(value=>({...value,name:value.name||folderName,folder:folderName,entries:[],path:full}));
+   setNotice('Folder ready: '+folderName);
+  }
 
  async function dropProject(event:React.DragEvent){
   event.preventDefault();setDropActive(false);dragDepth.current=0;
@@ -343,7 +376,11 @@ export default function CodeWorkspace({skillList,memoryEnabled,memoryNotes,instr
 
  function openProject(item:Project){
   const first=sessions.find(sessionItem=>sessionItem.project===item.name);
-  applyProjectRoot(item.name);
+  const path=item.path;
+  if(item.native&&path)applyProjectRoot(item.name,path);
+  else if(item.native&&!path){/* Native project without a stored path: do not block the UI thread with a modal picker on open. The user re-selects via the explicit Open folder button. */ applyProjectRoot(item.name);}
+  else if(!item.native&&item.name){/* Legacy saved projects have no real path. Do not block the UI thread with a folder picker here; a blocking native dialog is shown only from the explicit Open folder button. */ applyProjectRoot(item.name);}
+  else applyProjectRoot(item.name);
   if(first)setSessionId(first.id);
   else startSession(item.name);
   setSideOpen(false);
@@ -836,7 +873,7 @@ export default function CodeWorkspace({skillList,memoryEnabled,memoryNotes,instr
      <input autoFocus value={pending.name} onChange={event=>setPending(value=>({...value,name:event.target.value}))} placeholder="Project name"/>
     </label>
     <div className="field">Source folder
-     <div className={'drop-zone'+(dropActive?' active':'')}
+     <div className={'drop-zone'+(dropActive||dragNativeDrop?' active':'')}
       onDragEnter={event=>{event.preventDefault();dragDepth.current++;setDropActive(true)}}
       onDragOver={event=>event.preventDefault()}
       onDragLeave={()=>{if(--dragDepth.current<=0){dragDepth.current=0;setDropActive(false)}}}

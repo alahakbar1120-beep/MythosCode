@@ -81,8 +81,13 @@ jobs:
           test -s release/Mythos-Code-1.5.0-Setup.exe
           test -s release/Mythos-Code-1.5.0.exe
           test -s release/SHA256SUMS.txt
-          gh release create v1.5.0 release/* \
-            --target "$BUILD_SHA" \
-            --title "Mythos Code 1.5" \
-            --notes-file RELEASE-1.5.md
+          if gh release view v1.5.0 >/dev/null 2>&1; then
+            gh release upload v1.5.0 release/* --clobber
+            gh release edit v1.5.0 --title "Mythos Code 1.5"
+          else
+            gh release create v1.5.0 release/* \
+              --target "$BUILD_SHA" \
+              --title "Mythos Code 1.5" \
+              --notes-file RELEASE-1.5.md
+          fi
           gh release view v1.5.0 --json url,assets
