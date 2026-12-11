@@ -34,6 +34,8 @@ pub fn run() {
             kiro::kiro_connect,
             kiro::kiro_disconnect,
             kiro::kiro_status,
+            kiro::kiro_models,
+            kiro::kiro_permission_presets,
             kiro::kiro_new_session,
             kiro::kiro_load_session,
             kiro::kiro_list_sessions,

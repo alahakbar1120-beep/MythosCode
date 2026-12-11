@@ -39,3 +39,45 @@
  .kiro-path{min-width:0;width:100%}
  .kiro-select select{max-width:130px}
 }
+
+/* Model menu, reasoning slider and context meter: restored from the Mythos
+   Code design system. Values now come from the Kiro CLI, the look stays. */
+.model-menu{position:relative}
+.model-trigger{display:inline-flex;align-items:center;gap:6px;height:30px;padding:0 8px;border-radius:8px;font-size:12px;color:var(--muted);white-space:nowrap}
+.model-trigger:hover:not(:disabled){background:var(--surface2);color:var(--text)}
+.model-trigger small{font-size:11px;color:var(--faint)}
+.model-trigger svg{color:var(--faint)}
+.model-pop{position:absolute;left:0;bottom:calc(100% + 8px);width:296px;max-height:60vh;overflow:auto;padding:6px;background:var(--surface2);border:1px solid var(--border);border-radius:14px;box-shadow:var(--shadow);z-index:30;animation:pop-in .14s var(--ease) both;transform-origin:bottom left}
+.model-pop-label{font-size:11px;color:var(--faint);padding:6px 8px 4px}
+.model-option{display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;min-height:31px;padding:4px 8px;border-radius:7px;font-size:13px;color:var(--muted);text-align:left}
+.model-option:hover{background:var(--surface);color:var(--text)}
+.model-option.picked{color:var(--text)}
+.model-option.picked svg{color:var(--accent)}
+.model-option-quota{color:var(--faint);font-size:10.5px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.model-reasoning{color:var(--faint)}
+.model-quota{color:var(--muted);font-variant-numeric:tabular-nums;font-size:10.5px;padding:1px 6px;border-radius:999px;background:var(--surface2)}
+.model-group{display:flex;flex-direction:column;gap:1px}
+.reasoning{padding:2px 8px 10px}
+.reasoning-head{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:1px 1px 7px;font-size:11px;color:var(--faint)}
+.reasoning-head strong{font-size:12px;font-weight:450;color:var(--text)}
+.reasoning-track{position:relative;height:26px;border-radius:999px;background:var(--surface);border:1px solid var(--border);box-shadow:inset 0 1px 2px #00000018;cursor:pointer;outline:0!important;touch-action:none}
+.reasoning-track:focus-visible{box-shadow:0 0 0 2px color-mix(in srgb,var(--accent) 70%,transparent)}
+.reasoning-fill{position:absolute;left:0;top:0;bottom:0;border-radius:999px;background:linear-gradient(90deg,color-mix(in srgb,var(--accent) 50%,transparent),var(--accent));transition:width .42s cubic-bezier(.22,1.22,.36,1)}
+.reasoning-tick{position:absolute;top:50%;width:3px;height:3px;border-radius:50%;background:var(--faint);opacity:.5;transform:translate(-50%,-50%)}
+.reasoning-tick.on{background:color-mix(in srgb,var(--bg) 60%,transparent);opacity:.85}
+.reasoning-knob{position:absolute;top:50%;width:26px;height:26px;border-radius:50%;background:var(--text);border:2px solid var(--surface2);box-shadow:0 2px 9px #0006;transform:translate(-50%,-50%);pointer-events:none;transition:transform .16s var(--ease)}
+.reasoning-track:active .reasoning-knob{transform:translate(-50%,-50%) scale(1.06)}
+.reasoning-track.held .reasoning-fill,.reasoning-track.held .reasoning-knob{transition:none}
+.reasoning-track.held .reasoning-knob{transform:translate(-50%,-50%) scale(1.09)}
+.reasoning-track.held{cursor:grabbing}
+.context-meter{position:relative;display:inline-flex;align-items:center;color:inherit;flex:none;margin-left:2px}
+.context-meter svg{display:block}
+.context-meter-track{stroke:color-mix(in srgb,var(--text) 11%,transparent);stroke-width:2.2}
+.context-meter-arc{stroke:var(--accent);stroke-width:2.2;stroke-linecap:round;transition:stroke-dashoffset .45s var(--ease),stroke .3s var(--ease)}
+.context-meter.critical .context-meter-arc{stroke:#d97757}
+.context-meter-tip{position:absolute;bottom:calc(100% + 8px);right:-6px;width:max-content;max-width:280px;padding:7px 9px;border-radius:8px;border:1px solid var(--border);background:var(--surface);color:var(--muted);font-size:11px;line-height:1.45;box-shadow:var(--shadow);opacity:0;visibility:hidden;transform:translateY(3px);transition:opacity .18s,transform .18s,visibility .18s;z-index:9;pointer-events:none}
+.context-meter:hover .context-meter-tip,.context-meter:focus-within .context-meter-tip{opacity:1;visibility:visible;transform:none}
+.drop-zone{display:flex;flex-direction:column;align-items:center;gap:8px;padding:18px;border:1px dashed color-mix(in srgb,var(--text) 28%,transparent);border-radius:var(--radius-sm);text-align:center;color:var(--muted)}
+.drop-zone strong{color:var(--text)}
+.drop-zone.active{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 8%,transparent)}
+@media(max-width:760px){.model-pop{width:min(296px,calc(100vw - 48px))}}

@@ -3,12 +3,15 @@ import {useEffect,useRef,useState} from 'react';
 import {invoke} from '@tauri-apps/api/core';
 import {ArrowUp,Check,Folder,FolderOpen,LoaderCircle,Menu,Plus,Settings,ShieldAlert,ShieldCheck,Square,SquarePen,Trash2,X,FileCode2,Pencil,Coins,PlugZap,RefreshCw} from 'lucide-react';
 import RichMessage from './RichMessage';
+import ModelMenu from './ModelMenu';
+import {ContextMeter} from './ContextMeter';
 import Mark from './Mark';
 import {ActivityLog} from './ActivityLog';
 import type {ActivityEntry} from './ActivityLog';
 import {playSound} from './sound';
 import * as kiro from './kiro';
-import type {ConfigOption,CreditState,ModeInfo} from './kiro';
+import type {ConfigOption,CreditState,CliModel,ModeInfo,PermissionPreset} from './kiro';
+import type {ConfigKind} from './kiro';
 import type {Prefs} from './prefs';
 
 type Role='user'|'assistant';
@@ -17,6 +20,7 @@ type Session={
  id:string;title:string;project?:string;cwd?:string;kiroSessionId?:string;
  messages:Message[];activity:ActivityEntry[];changed:string[];updated:number;
  credits:number;turns:number;modes?:ModeInfo[];modeId?:string;configOptions?:ConfigOption[];
+ contextPct?:number;modelId?:string;effort?:string;permissionLevel?:string;permissionPresetId?:string;
 };
 type Project={id:string;name:string;path:string};
 type PermissionOption={optionId:string;name?:string;kind?:string};
@@ -40,7 +44,14 @@ function loadState():{projects:Project[];sessions:Session[]}{
    ...item,
    activity:Array.isArray(item.activity)?item.activity:[],
    changed:Array.isArray(item.changed)?item.changed:[],
-   credits:Number(item.credits)||0,turns:Number(item.turns)||0,updated:Number(item.updated)||now(),
+       credits:Number(item.credits)||0,turns:Number(item.turns)||0,updated:Number(item.updated)||now(),
+    /* Per-task defaults before any session exists, so the selectors are
+       usable at once. The CLI answer may overwrite them later. */
+    modelId:typeof item.modelId==='string'?item.modelId:undefined,
+    effort:typeof item.effort==='string'?item.effort:undefined,
+    permissionLevel:typeof item.permissionLevel==='string'?item.permissionLevel:undefined,
+    permissionPresetId:typeof item.permissionPresetId==='string'?item.permissionPresetId:undefined,
+    contextPct:typeof item.contextPct==='number'?item.contextPct:undefined,
    messages:item.messages.map(message=>({...message,status:message.status==='working'?'error':message.status,error:message.status==='working'?'The app closed during this task.':message.error}))
   })):[];
   return {projects,sessions};
@@ -51,6 +62,22 @@ function statusOf(value:string|undefined):ActivityEntry['status']{
  if(value==='completed'||value==='done')return 'done';
  if(value==='failed'||value==='error'||value==='rejected')return 'error';
  return 'running';
+}
+
+/* Which selector a CLI option feeds. Model and effort are stored per task so
+   they survive a restart and apply when the Kiro session is created. */
+function configDefaults(options:ConfigOption[]|null|undefined,base:Session,only?:ConfigOption):Partial<Session>{
+ const out:Partial<Session>={};
+ const list=options??(only?[only]:[]);
+ for(const option of list){
+  const kind=kiro.configKind(option);
+  const value=typeof option.currentValue==='string'?option.currentValue:undefined;
+  if(!value)continue;
+  if(kind==='model'&&!base.modelId)out.modelId=value;
+  if(kind==='effort'&&!base.effort)out.effort=value;
+  if(kind==='permission'&&!base.permissionLevel)out.permissionLevel=value;
+ }
+ return out;
 }
 
 export default function KiroWorkspace({prefs,notify,kiro:link,onOpenSettings}:{
@@ -71,6 +98,14 @@ export default function KiroWorkspace({prefs,notify,kiro:link,onOpenSettings}:{
  const [renameValue,setRenameValue]=useState('');
  const [notice,setNotice]=useState('');
  const [loading,setLoading]=useState(false);
+ const [cliModels,setCliModels]=useState<CliModel[]>([]);
+ const [presets,setPresets]=useState<PermissionPreset[]>([]);
+ const [newProjectOpen,setNewProjectOpen]=useState(false);
+ const [pendingName,setPendingName]=useState('');
+ const [pendingFolder,setPendingFolder]=useState('');
+ const [pendingPath,setPendingPath]=useState('');
+ const [dropActive,setDropActive]=useState(false);
+ const dropDepth=useRef(0);
  const scrollRef=useRef<HTMLDivElement>(null);
  const composerRef=useRef<HTMLTextAreaElement>(null);
  const working=useRef<{local:string;kiroSession:string;message:string;credits:number;tools:number;started:number}|null>(null);
@@ -80,6 +115,16 @@ export default function KiroWorkspace({prefs,notify,kiro:link,onOpenSettings}:{
  const session=sessions.find(item=>item.id===activeId)??sessions[0];
  const connected=!!link.connection?.running;
  const ready=connected&&link.connection?.authenticated!==false;
+
+ /* The model list and the permission presets come from the CLI itself. They
+    load once per connection and stay usable before any task exists. */
+ useEffect(()=>{
+  if(!kiro.kiroNative||!connected)return;
+  let live=true;
+  kiro.models().then(result=>{if(live&&Array.isArray(result.models))setCliModels(result.models)}).catch(()=>{if(live)setCliModels([])});
+  kiro.permissionPresets('list').then(result=>{if(live&&Array.isArray(result.presets))setPresets(result.presets)}).catch(()=>{if(live)setPresets([])});
+  return ()=>{live=false};
+ },[connected,link.connection?.path,link.connection?.version]);
 
  useEffect(()=>{setNotice('')},[activeId]);
  useEffect(()=>{if(!notice)return;const timer=setTimeout(()=>setNotice(''),3200);return()=>clearTimeout(timer)},[notice]);
@@ -144,12 +189,27 @@ export default function KiroWorkspace({prefs,notify,kiro:link,onOpenSettings}:{
     }
     return;
    }
+   if(kind==='session_info_update'){
+    const meter=kiro.meteringOf(payload as unknown as Record<string,unknown>);
+    if(meter){
+     const work=working.current;
+     if(work&&work.local===target.id&&meter.turnCredits>0)work.credits+=meter.turnCredits;
+     patchSession(target.id,current=>({
+      ...current,
+      credits:meter.sessionCredits!==undefined?meter.sessionCredits:current.credits+(meter.turnCredits||0),
+      turns:meter.turnCredits>0?current.turns+1:current.turns,
+      contextPct:meter.contextPercentage!==undefined?meter.contextPercentage:current.contextPct
+     }));
+    }
+    return;
+   }
    if(kind==='current_mode_update'&&typeof update.currentModeId==='string'){
     patchSession(target.id,value=>({...value,modeId:update.currentModeId as string}));
     return;
    }
    if(kind==='config_option_update'&&update.configOptions){
-    patchSession(target.id,value=>({...value,configOptions:update.configOptions as ConfigOption[]}));
+    const next=update.configOptions as ConfigOption[];
+    patchSession(target.id,value=>({...value,configOptions:next,...configDefaults(next,value)}));
     return;
    }
    upsertActivity(target.id,{id:uid(),label:'Agent event: '+kind,at:now(),status:'done'});
@@ -203,7 +263,7 @@ export default function KiroWorkspace({prefs,notify,kiro:link,onOpenSettings}:{
 
  function newSession(){
   if(busy)return;
-  const next:Session={id:uid(),title:'New task',project:session?.project,cwd:session?.cwd,messages:[],activity:[],changed:[],updated:now(),credits:0,turns:0};
+  const next:Session={id:uid(),title:'New task',project:session?.project,cwd:session?.cwd,messages:[],activity:[],changed:[],updated:now(),credits:0,turns:0,modelId:session?.modelId,effort:session?.effort,permissionLevel:session?.permissionLevel,permissionPresetId:session?.permissionPresetId};
   setSessions(old=>[next,...old]);setActiveId(next.id);setDraft('');setSideOpen(false);
  }
  function removeSession(id:string){
@@ -220,15 +280,61 @@ export default function KiroWorkspace({prefs,notify,kiro:link,onOpenSettings}:{
   try{
    const chosen=await invoke<{name:string;path:string}|null>('choose_workspace');
    if(!chosen)return;
-   const existing=projects.find(item=>item.path===chosen.path);
-   const project=existing??{id:uid(),name:chosen.name,path:chosen.path};
-   if(!existing)setProjects(old=>[...old,project]);
-   const next:Session={id:uid(),title:'New task',project:project.name,cwd:chosen.path,messages:[],activity:[],changed:[],updated:now(),credits:0,turns:0};
-   setSessions(old=>[next,...old]);setActiveId(next.id);setSideOpen(false);
-   setNotice(project.name+' is open');
+   registerProject(chosen.name,chosen.path);
   }catch(error){setNotice(kiro.friendlyError(error))}
   finally{setLoading(false)}
  }
+
+ /* One place creates the project and its first task. The dialog and the
+    folder button both end here. */
+ function registerProject(name:string,path:string){
+  const existing=projects.find(item=>item.path===path);
+  const project=existing??{id:uid(),name,path};
+  if(!existing)setProjects(old=>[...old,project]);
+  const next:Session={id:uid(),title:'New task',project:project.name,cwd:path,messages:[],activity:[],changed:[],updated:now(),credits:0,turns:0,modelId:session?.modelId,effort:session?.effort,permissionLevel:session?.permissionLevel,permissionPresetId:session?.permissionPresetId};
+  setSessions(old=>[next,...old]);setActiveId(next.id);setSideOpen(false);
+  setNotice(project.name+' is open');
+ }
+
+ function createProject(){
+  const name=(pendingName||pendingFolder).trim();
+  if(!name||!pendingPath)return;
+  const path=pendingPath;
+  setNewProjectOpen(false);setPendingName('');setPendingFolder('');setPendingPath('');dropDepth.current=0;setDropActive(false);
+  registerProject(name,path);
+ }
+
+ /* Drop a folder on the dialog, like in Mythos Code. The path comes from the
+    native drop event, so no file is read or uploaded. */
+ async function acceptDroppedPath(full:string){
+  const parts=full.split(/[\\/]+/).filter(Boolean);
+  const folderName=parts.at(-1)||'Dropped project';
+  setPendingFolder(folderName);
+  setPendingPath(full);
+  setPendingName(value=>value||folderName);
+  setNotice('Folder ready: '+folderName);
+ }
+
+ useEffect(()=>{
+  if(!kiro.kiroNative)return;
+  let alive=true;
+  let off:(()=>void)|undefined;
+  void import('@tauri-apps/api/webview').then(({getCurrentWebview})=>getCurrentWebview()
+   .onDragDropEvent(event=>{
+    const p=event.payload;
+    if(p.type==='drop'&&p.paths.length){
+     setDropActive(false);
+     if(newProjectOpenRef.current)void acceptDroppedPath(p.paths[0]);
+     else void acceptDroppedPath(p.paths[0]).then(()=>setNewProjectOpen(true));
+    }else if(p.type==='enter'||p.type==='over'){setDropActive(true)}
+    else if(p.type==='leave'){setDropActive(false)}
+   })
+   .then(fn=>{if(alive)off=fn;else fn()})
+   .catch(()=>{}));
+  return ()=>{alive=false;off?.()};
+ },[]);
+ const newProjectOpenRef=useRef(false);
+ useEffect(()=>{newProjectOpenRef.current=newProjectOpen},[newProjectOpen]);
 
  async function openProject(project:Project){
   if(busy)return;
@@ -248,16 +354,33 @@ export default function KiroWorkspace({prefs,notify,kiro:link,onOpenSettings}:{
     const restored=await kiro.loadSession(target.kiroSessionId,target.cwd);
     loaded.current.add(target.kiroSessionId);
     if(restored?.modes||restored?.configOptions){
-     patchSession(target.id,value=>({...value,modes:restored.modes?.availableModes??value.modes,modeId:restored.modes?.currentModeId??value.modeId,configOptions:restored.configOptions??value.configOptions}));
+     patchSession(target.id,value=>({...value,modes:restored.modes?.availableModes??value.modes,modeId:restored.modes?.currentModeId??value.modeId,configOptions:restored.configOptions??value.configOptions,...configDefaults(restored.configOptions??[],value)}));
     }
     return target.kiroSessionId;
    }catch{
     setNotice('Kiro could not restore the earlier session, so a new one starts now.');
    }
   }
-  const created=await kiro.newSession(target.cwd,target.modeId,undefined);
+  const created=await kiro.newSession(target.cwd,target.modeId,target.modelId);
   loaded.current.add(created.sessionId);
-  patchSession(target.id,value=>({...value,kiroSessionId:created.sessionId,modes:created.modes?.availableModes??value.modes,modeId:created.modes?.currentModeId??value.modeId,configOptions:created.configOptions??value.configOptions}));
+  patchSession(target.id,value=>({
+   ...value,kiroSessionId:created.sessionId,
+   modes:created.modes?.availableModes??value.modes,
+   modeId:created.modes?.currentModeId??value.modeId,
+   configOptions:created.configOptions??value.configOptions,
+   ...configDefaults(created.configOptions??[],value)
+  }));
+  /* Stored choices go to the fresh session right away: model, permission
+     level and the mode from before the restart. */
+  if(target.modelId||target.permissionLevel||target.modeId){
+   for(const option of created.configOptions??[]){
+    const kind=kiro.configKind(option);
+    const wanted=kind==='model'?target.modelId:kind==='permission'?target.permissionLevel:kind==='mode'?target.modeId:undefined;
+    if(wanted&&wanted!==option.currentValue){
+     try{await kiro.setConfigOption(created.sessionId,option.id,wanted)}catch{/* the session default stays */}
+    }
+   }
+  }
   return created.sessionId;
  }
 
@@ -270,11 +393,12 @@ export default function KiroWorkspace({prefs,notify,kiro:link,onOpenSettings}:{
   setDraft('');
   const user:Message={id:uid(),role:'user',text,status:'done',at:now()};
   const answer:Message={id:uid(),role:'assistant',text:'',status:'working',at:now()};
-  patchSession(session.id,value=>({
-   ...value,
-   title:value.messages.filter(item=>item.role==='user').length===0?text.slice(0,60):value.title,
-   messages:[...value.messages,user,answer]
-  }));
+     patchSession(session.id,value=>({
+    ...value,
+    title:value.messages.filter(item=>item.role==='user').length===0?text.slice(0,60):value.title,
+    messages:[...value.messages,user,answer],
+    ...configDefaults(value.configOptions??[],value)
+   }));
   setBusy(true);
   working.current={local:session.id,kiroSession:'',message:answer.id,credits:0,tools:0,started:now()};
   try{
@@ -320,6 +444,23 @@ export default function KiroWorkspace({prefs,notify,kiro:link,onOpenSettings}:{
   }catch(error){setNotice(kiro.friendlyError(error))}
  }
 
+ async function pickModel(id:string){
+  patchSession(session.id,value=>({...value,modelId:id}));
+  if(!session?.kiroSessionId)return;
+  const option=(session.configOptions??[]).find(item=>kiro.configKind(item)==='model');
+  if(!option)return;
+  try{await kiro.setConfigOption(session.kiroSessionId,option.id,id)}catch(error){setNotice(kiro.friendlyError(error))}
+ }
+
+ async function changePermissionPreset(presetId:string){
+  patchSession(session.id,value=>({...value,permissionPresetId:presetId||undefined}));
+  if(!presetId)return;
+  try{
+   await kiro.permissionPresets('add',presetId);
+   setNotice('Permission preset applied: '+(presets.find(item=>item.id===presetId)?.name??presetId));
+  }catch(error){setNotice(kiro.friendlyError(error))}
+ }
+
  async function changeMode(modeId:string){
   if(!session?.kiroSessionId)return;
   try{
@@ -328,10 +469,12 @@ export default function KiroWorkspace({prefs,notify,kiro:link,onOpenSettings}:{
   }catch(error){setNotice(kiro.friendlyError(error))}
  }
  async function changeOption(option:ConfigOption,value:string){
-  if(!session?.kiroSessionId)return;
+  const apply=()=>patchSession(session.id,value=>({...value,configOptions:(value.configOptions??[]).map(item=>item.id===option.id?{...item,currentValue:value}:item),...configDefaults(null,value,option)}));
+  if(!session?.kiroSessionId){apply();return}
   try{
-   await kiro.setConfigOption(session.kiroSessionId,option.id,value);
-   patchSession(session.id,value=>({...value,configOptions:(value.configOptions??[]).map(item=>item.id===option.id?{...item,currentValue:value}:item)}));
+   const result=await kiro.setConfigOption(session.kiroSessionId,option.id,value) as {configOptions?:ConfigOption[]} | undefined;
+   apply();
+   if(result?.configOptions)patchSession(session.id,value=>({...value,configOptions:result.configOptions,...configDefaults(result.configOptions,value)}));
   }catch(error){setNotice(kiro.friendlyError(error))}
  }
 
@@ -339,6 +482,26 @@ export default function KiroWorkspace({prefs,notify,kiro:link,onOpenSettings}:{
  const loose=sessions.filter(item=>!item.cwd);
  const grouped=projects.map(project=>({project,sessions:sessions.filter(item=>item.cwd===project.path)}));
  const creditLabel=session.credits>0?`${session.credits.toFixed(2)} cr`:'0 cr';
+
+ /* Selectors the CLI offers, split by kind. Before a session exists the
+    stored choice is shown; the CLI list takes over once it answers. */
+ const clipOptions=(session.configOptions??[]).filter(option=>Array.isArray(option.options)&&option.options.length);
+ const byKind=(kind:ConfigKind)=>clipOptions.filter(option=>kiro.configKind(option)===kind);
+ const modelOption=byKind('model')[0];
+ const permissionOption=byKind('permission')[0];
+ const effortOption=byKind('effort')[0];
+ const modeOption=byKind('mode')[0];
+ const hasEffort=!!effortOption||!!session.effort;
+ const ctxPct=typeof session.contextPct==='number'?session.contextPct:undefined;
+ const activeModel=session.modelId??(typeof modelOption?.currentValue==='string'?modelOption.currentValue:undefined);
+ const modelList:CliModel[]=(modelOption?.options??[]).map(choice=>({
+  model_id:choice.value,
+  model_name:choice.name??choice.label??choice.value,
+  description:choice.description,
+  rate_multiplier:cliModels.find(item=>item.model_id===choice.value)?.rate_multiplier,
+  context_window_tokens:cliModels.find(item=>item.model_id===choice.value)?.context_window_tokens
+ }));
+ const visibleModels=modelList.length?modelList:cliModels;
 
  return <div className="code kiro">
   <aside className={'code-side'+(sideOpen?' open':'')} aria-label="Projects and tasks">
@@ -348,6 +511,7 @@ export default function KiroWorkspace({prefs,notify,kiro:link,onOpenSettings}:{
    </div>
    <div className="code-side-head">
     <button className="code-action" onClick={newSession} disabled={busy}><SquarePen size={15}/>New task</button>
+    <button className="code-action" onClick={()=>{setPendingName('');setPendingFolder('');setPendingPath('');setNewProjectOpen(true)}} disabled={busy}><Plus size={15}/>New project</button>
     <button className="code-action" onClick={()=>void chooseFolder()} disabled={loading||busy}><FolderOpen size={15}/>Open folder</button>
    </div>
    <div className="code-list">
@@ -404,6 +568,7 @@ export default function KiroWorkspace({prefs,notify,kiro:link,onOpenSettings}:{
       :'Kiro CLI is not connected. Install it, sign in, then connect it in Settings → Kiro.'}</p>
      <div className="code-empty-actions">
       {!ready&&<button className="btn primary" onClick={onOpenSettings}><PlugZap size={14}/>Set up Kiro</button>}
+      <button className="btn" onClick={()=>{setPendingName('');setPendingFolder('');setPendingPath('');setNewProjectOpen(true)}}><Plus size={14}/>New project</button>
       <button className="btn" onClick={()=>void chooseFolder()} disabled={loading}>{loading?<LoaderCircle size={14} className="loader"/>:<FolderOpen size={14}/>}Open folder</button>
      </div>
      <p className="code-empty-hint">Kiro asks for permission before it changes files or runs commands.</p>
@@ -429,16 +594,18 @@ export default function KiroWorkspace({prefs,notify,kiro:link,onOpenSettings}:{
     <form className="composer" onSubmit={event=>{event.preventDefault();void send()}}>
      <div className="composer-bar" style={{marginBottom:4}}>
       <button type="button" className="composer-btn" onClick={()=>void chooseFolder()} disabled={busy}><Folder size={13}/>{session.project||'No project'}</button>
+      <ModelMenu models={visibleModels} model={activeModel??cliModels.find(item=>item.model_id==='auto')?.model_id??''} effort={session.effort??'Medium'} hasEffort={hasEffort}
+       onModel={id=>{void pickModel(id)}} onEffort={value=>{patchSession(session.id,current=>({...current,effort:value}));if(effortOption)void changeOption(effortOption,value)}} disabled={busy}/>
       {!!session.modes?.length&&<label className="kiro-select" title="Kiro mode from this session">
        <select value={session.modeId??''} onChange={event=>void changeMode(event.target.value)} disabled={busy}>
         {session.modes.map(mode=><option key={mode.id} value={mode.id}>{mode.name??mode.label??mode.id}</option>)}
        </select>
       </label>}
-      {(session.configOptions??[]).filter(option=>Array.isArray(option.options)&&option.options.length).map(option=><label className="kiro-select" key={option.id} title={option.description??option.name??option.id}>
-       <select value={String(option.currentValue??'')} onChange={event=>void changeOption(option,event.target.value)} disabled={busy}>
-        {option.options!.map(choice=><option key={choice.value} value={choice.value}>{choice.name??choice.label??choice.value}</option>)}
+      {!session.modes?.length&&modeOption&&<label className="kiro-select" title={modeOption.description??modeOption.name??'Mode'}>
+       <select value={String(modeOption.currentValue??session.modeId??'')} onChange={event=>void changeOption(modeOption,event.target.value)} disabled={busy}>
+        {modeOption.options!.map(choice=><option key={choice.value} value={choice.value}>{choice.name??choice.label??choice.value}</option>)}
        </select>
-      </label>)}
+      </label>}
      </div>
      <textarea ref={composerRef} value={draft} rows={1}
       onChange={event=>{setDraft(event.target.value);event.target.style.height='auto';event.target.style.height=Math.min(event.target.scrollHeight,200)+'px'}}
@@ -447,6 +614,20 @@ export default function KiroWorkspace({prefs,notify,kiro:link,onOpenSettings}:{
      <div className="composer-bar">
       <span className="composer-hint">{connected?(link.connection?.authenticated===false?'Signed out of Kiro':'Connected to Kiro CLI'):'Kiro CLI is not connected'}</span>
       <span style={{flex:1}}/>
+      {ctxPct!==undefined&&<ContextMeter used={ctxPct} limit={100} label={`Context ${ctxPct.toFixed(1)}% · reported by Kiro`}/>}
+      {presets.length>0&&<label className="code-access" title="Permission preset from Kiro">
+       <ShieldCheck size={13}/>
+       <select value={session.permissionPresetId??''} onChange={event=>void changePermissionPreset(event.target.value)} disabled={busy} aria-label="Permission preset">
+        <option value="">Permissions…</option>
+        {presets.map(preset=><option key={preset.id} value={preset.id}>{preset.name??preset.id}</option>)}
+       </select>
+      </label>}
+      {permissionOption&&<label className="code-access" title={permissionOption.description??permissionOption.name??'Permission level'}>
+       <ShieldCheck size={13}/>
+       <select value={String(permissionOption.currentValue??session.permissionLevel??'')} onChange={event=>void changeOption(permissionOption,event.target.value)} disabled={busy} aria-label="Permission level">
+        {permissionOption.options!.map(choice=><option key={choice.value} value={choice.value}>{choice.name??choice.label??choice.value}</option>)}
+       </select>
+      </label>}
       <button type={busy?'button':'submit'} className="composer-send" aria-label={busy?'Cancel task':'Send task'} aria-busy={busy} onClick={busy?()=>void stop():undefined} disabled={!busy&&!draft.trim()}>
        {busy?<Square size={14}/>:<ArrowUp size={17}/>}
       </button>
@@ -454,6 +635,32 @@ export default function KiroWorkspace({prefs,notify,kiro:link,onOpenSettings}:{
     </form>
    </div>
   </section>
+
+  {newProjectOpen&&<div className="dialog-layer">
+   <button className="confirm-scrim" aria-label="Cancel" onClick={()=>setNewProjectOpen(false)}/>
+   <section className="dialog" role="dialog" aria-modal="true" aria-label="New project">
+    <h2>New project</h2>
+    <label className="field">Name
+     <input autoFocus value={pendingName} onChange={event=>setPendingName(event.target.value)} placeholder="Project name"/>
+    </label>
+    <div className="field">Source folder
+     <div className={'drop-zone'+(dropActive?' active':'')}
+      onDragEnter={event=>{event.preventDefault();dropDepth.current++;setDropActive(true)}}
+      onDragOver={event=>event.preventDefault()}
+      onDragLeave={()=>{if(--dropDepth.current<=0){dropDepth.current=0;setDropActive(false)}}}
+      onDrop={event=>{event.preventDefault();dropDepth.current=0;setDropActive(false);const f=event.dataTransfer.files?.[0] as (File&{path?:string})|undefined;if(f?.path)void acceptDroppedPath(f.path);else setNotice('Drop works in the desktop app. Use Choose folder here.')}}>
+      <Folder size={20}/>
+      {pendingFolder?<strong>{pendingFolder}</strong>:<strong>Drop a project folder here</strong>}
+      <span>or</span>
+      <button type="button" className="btn" onClick={()=>void chooseFolder()} disabled={loading}>{loading?<LoaderCircle size={14} className="loader"/>:<FolderOpen size={14}/>}Choose folder</button>
+     </div>
+    </div>
+    <div className="dialog-actions">
+     <button className="btn" onClick={()=>setNewProjectOpen(false)}>Cancel</button>
+     <button className="btn primary" disabled={!pendingName.trim()} onClick={createProject}>Create project</button>
+    </div>
+   </section>
+  </div>}
 
   {permission&&<div className="dialog-layer">
    <button className="confirm-scrim" aria-label="Cancel permission" onClick={()=>void answerPermission(null)}/>

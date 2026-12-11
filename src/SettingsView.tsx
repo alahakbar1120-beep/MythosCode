@@ -70,7 +70,7 @@ export default function SettingsView({cat,prefs,patch,kiro,notify}:SettingsProps
     {connection?.loadSession===false&&<p className="settings-note">This Kiro CLI version reports <code>loadSession: false</code>, so old tasks cannot be restored inside Kiro. Each new task after a restart starts a fresh Kiro session.</p>}
    </Card>
    <Card title="Credits" help="Reported by Kiro for each turn.">
-    <p className="settings-note">Kiro sends a metadata notification with <code>meteringUsage</code> in credits. The app adds it up per turn and per session, and shows the real number. It does not estimate credits from tokens.</p>
+    <p className="settings-note">Kiro reports spending in its turn summaries, in credits. The app adds it up per turn and per session, and shows the real number. It does not estimate credits from tokens. The credit rate of each model is next to its name in the model menu.</p>
     <div className="kiro-credit-row"><Coins size={14}/><span>{connection?.running?'Waiting for the next task':'Not connected'}</span></div>
    </Card>
    <Card title="What the app does not do">

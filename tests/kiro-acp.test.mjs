@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {spawn} from 'node:child_process';
 import {createInterface} from 'node:readline';
 import {fileURLToPath} from 'node:url';
-import {readToolCall,readText,sumCredits,statusOf} from '../src/acp.ts';
+import {readToolCall,readText,sumCredits,statusOf,meteringOf,configKind} from '../src/acp.ts';
 
 const server=fileURLToPath(new URL('./mock-acp.mjs',import.meta.url));
 
@@ -12,6 +12,7 @@ const server=fileURLToPath(new URL('./mock-acp.mjs',import.meta.url));
 class Client{
  constructor(env={}){
   this.updates=[];
+  this.rawUpdates=[];
   this.credits=[];
   this.requests=[];
   this.pending=new Map();
@@ -23,7 +24,7 @@ class Client{
  }
  read(line){
   const message=JSON.parse(line);
-  if(message.method==='session/update'){this.updates.push(message.params.update);return}
+  if(message.method==='session/update'){this.updates.push(message.params.update);this.rawUpdates.push(message.params);return}
   if(message.method==='_kiro.dev/metadata'){this.credits.push(message.params);return}
   if(typeof message.method==='string'){
    this.requests.push(message);
@@ -63,7 +64,11 @@ test('a task streams text, tool calls, a diff and real credits',async()=>{
   await client.call('initialize',{protocolVersion:1});
   const session=await client.call('session/new',{cwd:'.'});
   assert.equal(session.result.sessionId,'mock-session-1');
-  assert.equal(session.result.configOptions[0].id,'model');
+  assert.equal(session.result.configOptions[0].id,'mode');
+  assert.equal(session.result.configOptions[1].id,'model');
+  assert.equal(session.result.configOptions[2].id,'autopilot');
+  assert.equal(configKind(session.result.configOptions[1]),'model');
+  assert.equal(configKind(session.result.configOptions[2]),'permission');
   assert.equal(session.result.modes.availableModes.length,2);
 
   const prompt=await client.call('session/prompt',{sessionId:'mock-session-1',prompt:[{type:'text',text:'Change one file'}]});
@@ -84,9 +89,17 @@ test('a task streams text, tool calls, a diff and real credits',async()=>{
   assert.deepEqual(edited.changed,['src/main.ts']);
   assert.equal(edited.kind,'edit');
 
-  assert.equal(client.credits.length,1);
-  assert.equal(sumCredits(client.credits[0]),0.345);
-  assert.equal(client.credits[0].meteringUsage[0].unit,'credit');
+  assert.equal(client.credits.length,0);
+  const metering=client.rawUpdates.map(item=>meteringOf(item)).filter(Boolean);
+  assert.ok(metering.length>=2,'credit and context frames must be readable');
+  assert.equal(metering[0].turnCredits,0.345);
+  assert.equal(metering[0].elapsedMs,1200);
+  assert.deepEqual(metering[0].usedTools,['fs_write']);
+  assert.equal(metering[1].contextPercentage,3.5);
+  assert.equal(metering[2].sessionCredits,0.345);
+  const presets=await client.call('_kiro/permissions/presets/list',{});
+  assert.equal(presets.result.presets.length,2);
+  assert.equal(presets.result.presets[0].id,'allow-all');
  }finally{client.close()}
 });
 
@@ -143,4 +156,18 @@ test('tool call details and message text are read from the real shapes',()=>{
  assert.equal(statusOf(call.status),'running');
  assert.equal(readText({sessionUpdate:'agent_message_chunk',content:{type:'text',text:'hello'}}),'hello');
  assert.equal(sumCredits({meteringUsage:[{value:0.2,unit:'credit'},{value:9,unit:'token'},{value:0.3,unit:'credits'}]}),0.5);
+ /* The real CLI 3.10.2 shapes, taken from a live trace. */
+ const liveTurn=meteringOf({sessionId:'s',update:{sessionUpdate:'session_info_update',_meta:{kiro:{promptTurnSummaries:[{unit:'credit',unitPlural:'credits',usage:0.17968470812603649,usedTools:['fs_write']}],elapsedTime:10960,kind:'turn_completion'}}}});
+ assert.equal(liveTurn.turnCredits,0.17968470812603649);
+ assert.equal(liveTurn.elapsedMs,10960);
+ assert.deepEqual(liveTurn.usedTools,['fs_write']);
+ const liveCtx=meteringOf({sessionId:'s',update:{sessionUpdate:'session_info_update',_meta:{kiro:{contextUsage:{usagePercentage:3.797},kind:'context_usage'}}}});
+ assert.equal(liveCtx.contextPercentage,3.797);
+ const liveSession=meteringOf({sessionId:'s',update:{sessionUpdate:'session_info_update',_meta:{kiro:{credits:[{usage:0.17968470812603649,unit:'credit'}],kind:'session_usage'}}}});
+ assert.equal(liveSession.sessionCredits,0.17968470812603649);
+ assert.equal(meteringOf({sessionId:'s',update:{sessionUpdate:'agent_message_chunk',content:{type:'text',text:'hi'}}}),null);
+ assert.equal(configKind({id:'model',category:'model'}),'model');
+ assert.equal(configKind({id:'mode',category:'mode'}),'mode');
+ assert.equal(configKind({id:'autopilot',name:'Autopilot'}),'permission');
+ assert.equal(configKind({id:'memoryReflection',name:'Memory reflection'}),'other');
 });

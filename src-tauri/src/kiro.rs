@@ -113,13 +113,28 @@ async fn call(acp: &Acp, method: &str, params: Value, timeout: Duration) -> Kiro
 
 /* Credits arrive only as a Kiro notification: meteringUsage with unit
    "credit". Sum is kept per session; the turn value is replaced each time. */
+/* Credits for this CLI version arrive inside session/update notifications:
+   _meta.kiro.promptTurnSummaries per turn and _meta.kiro.credits per session.
+   The older _kiro.dev/metadata shape is still accepted as a fallback. */
 async fn record_metadata(acp: &Acp, app: &AppHandle, params: &Value) {
+    record_metering(acp, app, params, 0.0, None, None, true).await;
+}
+
+async fn record_metering(
+    acp: &Acp,
+    app: &AppHandle,
+    params: &Value,
+    direct_turn: f64,
+    context_pct: Option<f64>,
+    duration_ms: Option<u64>,
+    is_turn: bool,
+) {
     let session = params
         .get("sessionId")
         .and_then(Value::as_str)
         .unwrap_or("")
         .to_string();
-    let mut turn = 0.0f64;
+    let mut turn = direct_turn;
     if let Some(items) = params.get("meteringUsage").and_then(Value::as_array) {
         for item in items {
             let unit = item.get("unit").and_then(Value::as_str).unwrap_or("");
@@ -131,23 +146,19 @@ async fn record_metadata(acp: &Acp, app: &AppHandle, params: &Value) {
             }
         }
     }
-    let context = params
-        .get("contextUsagePercentage")
-        .and_then(Value::as_f64);
-    let duration = params.get("turnDurationMs").and_then(Value::as_u64);
     let snapshot = {
         let mut map = acp.credits.lock().await;
         let entry = map.entry(session.clone()).or_default();
-        if turn > 0.0 {
+        if turn > 0.0 && is_turn {
             entry.credits += turn;
             entry.last_turn = turn;
             entry.turns += 1;
         }
-        if let Some(value) = context {
+        if let Some(value) = context_pct {
             entry.context_pct = Some(value);
         }
-        if duration.is_some() {
-            entry.last_turn_ms = duration;
+        if let Some(duration) = duration_ms {
+            entry.last_turn_ms = Some(duration);
         }
         json!({
             "sessionId": session,
@@ -160,6 +171,41 @@ async fn record_metadata(acp: &Acp, app: &AppHandle, params: &Value) {
         })
     };
     emit(app, "kiro://credits", snapshot);
+}
+
+/* One session/update payload. Credits live in _meta.kiro on this CLI version;
+   context usage is a plain percentage, so the meter ratio is that number. */
+async fn record_update_metering(acp: &Acp, app: &AppHandle, params: &Value) {
+    let kiro = params
+        .pointer("/update/_meta/kiro")
+        .cloned()
+        .unwrap_or(Value::Null);
+    if kiro.is_null() {
+        return;
+    }
+    let context = kiro
+        .pointer("/contextUsage/usagePercentage")
+        .and_then(Value::as_f64);
+    let duration = kiro.get("elapsedTime").and_then(Value::as_u64);
+    let mut turn = 0.0f64;
+    if let Some(items) = kiro.get("promptTurnSummaries").and_then(Value::as_array) {
+        for item in items {
+            let unit = item.get("unit").and_then(Value::as_str).unwrap_or("");
+            if unit != "credit" && unit != "credits" {
+                continue;
+            }
+            if let Some(value) = item.get("usage").and_then(Value::as_f64) {
+                turn += value;
+            }
+        }
+    }
+    if turn > 0.0 {
+        record_metering(acp, app, params, turn, context, duration, true).await;
+        return;
+    }
+    if context.is_some() {
+        record_metering(acp, app, params, 0.0, context, duration, false).await;
+    }
 }
 
 fn spawn_reader(acp: Arc<Acp>, app: AppHandle, stdout: tokio::process::ChildStdout) {
@@ -188,7 +234,10 @@ fn spawn_reader(acp: Arc<Acp>, app: AppHandle, stdout: tokio::process::ChildStdo
             if !method.is_empty() && id.is_none() {
                 let params = frame.get("params").cloned().unwrap_or(Value::Null);
                 match method {
-                    "session/update" => emit(&app, "kiro://update", params),
+                    "session/update" => {
+                        record_update_metering(&acp, &app, &params).await;
+                        emit(&app, "kiro://update", params);
+                    }
                     "_kiro.dev/metadata" => record_metadata(&acp, &app, &params).await,
                     "session/notification" => emit(&app, "kiro://update", params),
                     _ => emit(
@@ -307,13 +356,11 @@ fn candidates() -> Vec<String> {
 }
 
 async fn read_version(path: &str) -> Option<String> {
-    let output = tokio::time::timeout(
-        Duration::from_secs(20),
-        Command::new(path)
-            .arg("--version")
-            .stdin(Stdio::null())
-            .output(),
-    )
+    let mut cmd = Command::new(path);
+    cmd.arg("--version")
+        .stdin(Stdio::null())
+        .env("TERM", "dumb");
+    let output = tokio::time::timeout(Duration::from_secs(20), cmd.output())
     .await
     .ok()?
     .ok()?;
@@ -326,13 +373,21 @@ async fn read_version(path: &str) -> Option<String> {
 }
 
 async fn launch(path: &str) -> KiroResult<(Child, ChildStdin, tokio::process::ChildStdout)> {
-    let mut child = Command::new(path)
+    let mut command = Command::new(path);
+    command
         .arg("acp")
         .arg("--agent-engine=v3")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
-        .kill_on_drop(true)
+        .kill_on_drop(true);
+    #[cfg(windows)]
+    {
+        /* No console window: stdio only. The CREATE_NEW_PROCESS_GROUP flag in
+           the old probe came from the shell, not from session/new. */
+        command.creation_flags(0x08000000);
+    }
+    let mut child = command
         .spawn()
         .map_err(|e| format!("Could not start \"{path} acp --agent-engine=v3\": {e}"))?;
     let stdin = child.stdin.take().ok_or("Kiro ACP has no stdin")?;
@@ -477,15 +532,63 @@ pub async fn kiro_connect(app: AppHandle, state: State<'_, KiroState>, path: Opt
     });
     spawn_reader(acp.clone(), app.clone(), stdout);
     let mut params = initialize_params();
-    if let Some(cwd) = cwd.filter(|value| !value.trim().is_empty()) {
-        params["cwd"] = Value::String(cwd);
+    let cwd_owned = cwd.filter(|value| !value.trim().is_empty());
+    if let Some(value) = cwd_owned.clone() {
+        params["cwd"] = Value::String(value);
     }
     let result = call(&acp, "initialize", params, Duration::from_secs(60)).await?;
-    let auth = result
+    /* The real CLI lists auth methods even when signed in, so the list alone
+       proves nothing. A throwaway session/new answers the question: it works
+       when signed in and fails with an auth error when signed out. */
+    let mut authenticated = result
         .get("authMethods")
         .and_then(Value::as_array)
-        .map(|list| list.len())
-        .unwrap_or(0);
+        .map(|list| list.is_empty())
+        .unwrap_or(true);
+    let mut auth_methods = result.get("authMethods").cloned().unwrap_or(Value::Null);
+    let probe_cwd = cwd_owned.unwrap_or_else(|| {
+            std::env::temp_dir()
+                .join("mythos-kiro-probe")
+                .to_string_lossy()
+                .to_string()
+        });
+    let _ = std::fs::create_dir_all(&probe_cwd);
+    let probe = call(
+        &acp,
+        "session/new",
+        json!({"cwd": probe_cwd, "mcpServers": []}),
+        Duration::from_secs(90),
+    )
+    .await;
+    match &probe {
+        Ok(value) => {
+            authenticated = true;
+            if let Some(id) = value.get("sessionId").and_then(Value::as_str) {
+                let _ = call(
+                    &acp,
+                    "session/close",
+                    json!({"sessionId": id}),
+                    Duration::from_secs(15),
+                )
+                .await;
+            }
+        }
+        Err(message) => {
+            let lowered = message.to_lowercase();
+            if lowered.contains("authentication")
+                || lowered.contains("sign in")
+                || lowered.contains("sign-in")
+                || lowered.contains("login")
+                || lowered.contains("unauthorized")
+                || lowered.contains("credential")
+            {
+                authenticated = false;
+            } else {
+                authenticated = false;
+                auth_methods = json!([{"id":"kiro-login-terminal","name":"Log in to Kiro","type":"terminal","args":["--login"]}]);
+            }
+        }
+    }
     let load_session = result
         .get("agentCapabilities")
         .and_then(|caps| caps.get("loadSession"))
@@ -495,9 +598,9 @@ pub async fn kiro_connect(app: AppHandle, state: State<'_, KiroState>, path: Opt
         "running": true,
         "path": path,
         "version": version,
-        "authenticated": auth == 0,
+        "authenticated": authenticated,
         "loadSession": load_session,
-        "authMethods": result.get("authMethods").cloned().unwrap_or(Value::Null),
+        "authMethods": auth_methods,
         "agentCapabilities": result.get("agentCapabilities").cloned().unwrap_or(Value::Null),
         "agentInfo": result.get("agentInfo").cloned().unwrap_or(Value::Null),
         "protocolVersion": result.get("protocolVersion").cloned().unwrap_or(Value::Null)
@@ -547,6 +650,50 @@ fn client(state: &State<'_, KiroState>) -> KiroResult<Arc<Acp>> {
 pub async fn kiro_authenticate(state: State<'_, KiroState>, method_id: String) -> KiroResult<Value> {
     let acp = client(&state)?;
     call(&acp, "authenticate", json!({"methodId": method_id}), Duration::from_secs(900)).await
+}
+
+#[tauri::command]
+pub async fn kiro_models(state: State<'_, KiroState>) -> KiroResult<Value> {
+    let acp = client(&state)?;
+    let output = tokio::time::timeout(
+        Duration::from_secs(60),
+        Command::new(&acp.path)
+            .args(["chat", "--list-models", "-f", "json"])
+            .stdin(Stdio::null())
+            .output(),
+    )
+    .await
+    .ok()
+    .and_then(|result| result.ok())
+    .map(|output| String::from_utf8_lossy(&output.stdout).to_string())
+    .unwrap_or_default();
+    let parsed: Value = serde_json::from_str(output.trim()).unwrap_or(Value::Null);
+    if parsed.is_null() {
+        return Err("Kiro did not return a model list.".to_string());
+    }
+    Ok(parsed)
+}
+
+#[tauri::command]
+pub async fn kiro_permission_presets(
+    state: State<'_, KiroState>,
+    mode: Option<String>,
+    session_id: Option<String>,
+) -> KiroResult<Value> {
+    let acp = client(&state)?;
+    match mode.as_deref() {
+        Some("list") => call(&acp, "_kiro/permissions/presets/list", json!({}), Duration::from_secs(60)).await,
+        Some("stores") => call(&acp, "_kiro/permissions/presets/stores", json!({}), Duration::from_secs(60)).await,
+        Some("add") => {
+            let id = session_id.unwrap_or_default();
+            call(&acp, "_kiro/permissions/presets/add", json!({"presetId": id}), Duration::from_secs(60)).await
+        }
+        Some("remove") => {
+            let id = session_id.unwrap_or_default();
+            call(&acp, "_kiro/permissions/presets/remove", json!({"presetId": id}), Duration::from_secs(60)).await
+        }
+        _ => call(&acp, "_kiro/permissions/presets/list", json!({}), Duration::from_secs(60)).await,
+    }
 }
 
 #[tauri::command]

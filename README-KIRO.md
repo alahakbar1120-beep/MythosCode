@@ -1,4 +1,4 @@
-# Mythos Kiro 1.6.1
+# Mythos Kiro 1.6.2
 
 Mythos Kiro is a Windows desktop client for the official **Kiro CLI** coding
 agent, over **ACP** (Agent Client Protocol). You write one task. Kiro reads the

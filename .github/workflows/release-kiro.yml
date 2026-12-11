@@ -1,4 +1,4 @@
-name: Mythos Kiro 1.6.1 release
+name: Mythos Kiro 1.6.2 release
 on:
   workflow_dispatch:
   push:
@@ -10,11 +10,11 @@ on:
       - 'assets/**'
       - 'package.json'
       - 'package-lock.json'
-      - 'RELEASE-1.6.1.md'
+      - 'RELEASE-1.6.2.md'
 permissions:
   contents: read
 concurrency:
-  group: mythos-kiro-release-161
+  group: mythos-kiro-release-162
   cancel-in-progress: false
 jobs:
   build-windows:
@@ -46,15 +46,15 @@ jobs:
           if (-not $installer) { throw "NSIS installer was not produced." }
           if (-not (Test-Path $app)) { throw "Application executable was not produced." }
           New-Item -ItemType Directory -Force -Path release | Out-Null
-          Copy-Item $installer.FullName "release/Mythos-Kiro-1.6.1-Setup.exe"
-          Copy-Item $app "release/Mythos-Kiro-1.6.1.exe"
-          Get-FileHash "release/Mythos-Kiro-1.6.1-Setup.exe", "release/Mythos-Kiro-1.6.1.exe" -Algorithm SHA256 |
+          Copy-Item $installer.FullName "release/Mythos-Kiro-1.6.2-Setup.exe"
+          Copy-Item $app "release/Mythos-Kiro-1.6.2.exe"
+          Get-FileHash "release/Mythos-Kiro-1.6.2-Setup.exe", "release/Mythos-Kiro-1.6.2.exe" -Algorithm SHA256 |
             ForEach-Object { "$($_.Hash.ToLower())  $([System.IO.Path]::GetFileName($_.Path))" } |
             Set-Content "release/SHA256SUMS.txt"
           Get-ChildItem release | Select-Object Name, Length
       - uses: actions/upload-artifact@v4
         with:
-          name: Mythos-Kiro-1.6.1-Windows-x64
+          name: Mythos-Kiro-1.6.2-Windows-x64
           path: release/*
           if-no-files-found: error
           retention-days: 30
@@ -67,7 +67,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
-          name: Mythos-Kiro-1.6.1-Windows-x64
+          name: Mythos-Kiro-1.6.2-Windows-x64
           path: release
       - name: Publish GitHub Release
         env:
@@ -76,16 +76,16 @@ jobs:
           BUILD_SHA: ${{ github.sha }}
         run: |
           set -euo pipefail
-          test -s release/Mythos-Kiro-1.6.1-Setup.exe
-          test -s release/Mythos-Kiro-1.6.1.exe
+          test -s release/Mythos-Kiro-1.6.2-Setup.exe
+          test -s release/Mythos-Kiro-1.6.2.exe
           test -s release/SHA256SUMS.txt
-          if gh release view kiro-v1.6.1 >/dev/null 2>&1; then
-            gh release upload kiro-v1.6.1 release/* --clobber
-            gh release edit kiro-v1.6.1 --title "Mythos Kiro 1.6.1"
+          if gh release view kiro-v1.6.2 >/dev/null 2>&1; then
+            gh release upload kiro-v1.6.2 release/* --clobber
+            gh release edit kiro-v1.6.2 --title "Mythos Kiro 1.6.2"
           else
-            gh release create kiro-v1.6.1 release/* \
+            gh release create kiro-v1.6.2 release/* \
               --target "$BUILD_SHA" \
-              --title "Mythos Kiro 1.6.1" \
-              --notes-file RELEASE-1.6.1.md
+              --title "Mythos Kiro 1.6.2" \
+              --notes-file RELEASE-1.6.2.md
           fi
-          gh release view kiro-v1.6.1 --json url,assets
+          gh release view kiro-v1.6.2 --json url,assets

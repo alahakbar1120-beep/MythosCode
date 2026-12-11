@@ -80,9 +80,10 @@ export default function App(){
    let current=connection;
    if(!current){current=await kiro.connect(prefs.kiroPath||undefined);setConnection(current)}
    const methods=current.authMethods??[];
-   if(methods.length&&methods[0].id){
+   const terminal=methods.find(item=>item.type==='terminal')??methods[0];
+   if(terminal?.id){
     notify('Kiro is opening its sign-in. Finish it, then press Connect.');
-    await kiro.authenticate(methods[0].id);
+    await kiro.authenticate(terminal.id);
     try{const again=await kiro.connect(prefs.kiroPath||current.path);setConnection(again);notify(again.authenticated?'Signed in to Kiro.':'Sign-in is still pending. Finish it and press Connect.')}catch{/* sign-in may still be running */}
    }else{
     const result=await kiro.login(prefs.kiroPath||undefined);

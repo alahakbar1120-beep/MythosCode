@@ -1,6 +1,38 @@
-# Mythos Kiro 1.6.1
+# Mythos Kiro 1.6.2
 
 Windows x64 build: NSIS installer, portable executable and SHA-256 checksums.
+
+## Fixed in 1.6.2
+
+Checked against the real Kiro CLI 3.10.2 on Windows, frame by frame.
+
+- **Sign-in state.** The CLI lists auth methods even when you are signed in, so
+  the old check always said "signed out". After `initialize` the app now opens
+  a throwaway session: that works when signed in and fails when signed out.
+- **Credits.** This CLI version does not send `_kiro.dev/metadata`. Credits
+  arrive in `session/update` under `_meta.kiro.promptTurnSummaries` (per turn)
+  and `_meta.kiro.credits` (per session). The header total, the per-answer
+  number and the turn counter now come from there.
+- **Models.** The session carries a model select (auto, claude-sonnet-4.5,
+  claude-haiku-4.5, deepseek-3.2, minimax-m2.5, minimax-m2.1, glm-5,
+  qwen3-coder-next). The composer now has the Mythos Code model menu: active
+  model, credit rate, the full list, and the reasoning slider when the CLI
+  offers an effort setting. Rates come from `kiro-cli chat --list-models`.
+- **Permission level.** Restored next to the send button, like in Mythos Code.
+  It is the CLI's own autopilot option (Autopilot / Supervised) plus the
+  permission presets the CLI lists (Allow all, Edit workspace, Dev shell,
+  Read all, Read-only shell, Read workspace). Per-call permission dialogs
+  still show the real options Kiro sends.
+- **Context meter.** The circular meter from Mythos Code is back, fed by the
+  `contextUsage` percentage Kiro reports. Hover shows the exact number.
+- **New project.** The button and its dialog are back in the sidebar and on
+  the empty screen: name, drop a folder, or choose one. Dropping a folder on
+  the window opens the same dialog prefilled.
+- **Selectors before the first task.** Model, mode, effort and permission
+  level are usable as soon as the CLI answers, and your choice is stored per
+  task, so a restart does not lose it.
+
+## Fixed in 1.6.1
 
 ## Fixed in 1.6.1
 

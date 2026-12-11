@@ -55,12 +55,9 @@ async function runPrompt(id){
   update({sessionUpdate:'agent_message_chunk',content:{type:'text',text:'Done: one file changed.'}});
  }
  if(DELAY>0)await delay(DELAY);
- notify('_kiro.dev/metadata',{
-  sessionId:SESSION,
-  meteringUsage:[{value:CREDIT,unit:'credit',unitPlural:'credits'}],
-  contextUsagePercentage:3.5,
-  turnDurationMs:1200
- });
+ notify('session/update',{sessionId:SESSION,update:{sessionUpdate:'session_info_update',_meta:{kiro:{promptTurnSummaries:[{unit:'credit',unitPlural:'credits',usage:CREDIT,usedTools:['fs_write']}],elapsedTime:1200,status:'success',kind:'turn_completion'}}}});
+ update({sessionUpdate:'session_info_update',_meta:{kiro:{contextUsage:{usagePercentage:3.5},kind:'context_usage'}}});
+ update({sessionUpdate:'session_info_update',_meta:{kiro:{credits:[{usage:CREDIT,unit:'credit',unitPlural:'credits'}],kind:'session_usage'}}});
  if(cancelled)return reply(id,{stopReason:'cancelled'});
  if(TREE&&!allowed)return reply(id,{stopReason:'refusal'});
  reply(id,{stopReason:'end_turn'});
@@ -93,7 +90,11 @@ rl.on('line',async line=>{
    return reply(message.id,{
     sessionId:SESSION,
     modes:{currentModeId:'default',availableModes:[{id:'default',name:'Default'},{id:'plan',name:'Plan'}]},
-    configOptions:[{id:'model',name:'Model',currentValue:'auto',options:[{value:'auto',name:'Auto'},{value:'claude-sonnet',name:'Claude Sonnet'}]}]
+    configOptions:[
+     {id:'mode',category:'mode',name:'Mode',type:'select',currentValue:'vibe',options:[{value:'vibe',name:'Default'},{value:'plan',name:'Plan'}]},
+     {id:'model',category:'model',name:'Model',type:'select',currentValue:'auto',options:[{value:'auto',name:'auto'},{value:'glm-5',name:'glm-5'}]},
+     {id:'autopilot',name:'Autopilot',type:'select',currentValue:'on',options:[{value:'on',name:'Autopilot'},{value:'off',name:'Supervised'}]}
+    ]
    });
   case 'session/load':
    if(AUTH_REQUIRED)return fail(message.id,-32000,'authentication_required: sign in to Kiro first');
@@ -104,6 +105,14 @@ rl.on('line',async line=>{
    return reply(message.id,{modeId:message.params?.modeId});
   case 'session/set_config_option':
    return reply(message.id,{configId:message.params?.configId,value:message.params?.value});
+  case '_kiro/permissions/presets/list':
+   return reply(message.id,{presets:[{id:'allow-all',name:'Allow all'},{id:'read-workspace',name:'Read workspace'}]});
+  case '_kiro/permissions/presets/stores':
+   return reply(message.id,{stores:[{scope:'user',file:'permissions.yaml',read:{ok:true,presets:[]}}]});
+  case '_kiro/permissions/presets/add':
+   return reply(message.id,{ok:true,presetId:message.params?.presetId});
+  case '_kiro/permissions/presets/remove':
+   return reply(message.id,{ok:true,presetId:message.params?.presetId});
   case 'session/prompt':
    return void runPrompt(message.id);
   default:

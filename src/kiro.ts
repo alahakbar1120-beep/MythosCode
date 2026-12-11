@@ -11,11 +11,13 @@ export const kiroNative=isTauri();
 
 export type DetectResult={found:boolean;path:string;version:string;tried?:string[];hint?:string};
 export type Connection={running:boolean;path:string;version:string;authenticated:boolean;loadSession?:boolean;authMethods?:{id?:string;name?:string;type?:string}[];agentCapabilities?:Record<string,unknown>;agentInfo?:Record<string,unknown>;protocolVersion?:unknown};
-export type ConfigOption={id:string;name?:string;label?:string;description?:string;currentValue?:unknown;options?:{value:string;name?:string;label?:string;description?:string}[]};
+export type ConfigOption={id:string;name?:string;label?:string;description?:string;category?:string;currentValue?:unknown;options?:{value:string;name?:string;label?:string;description?:string}[]};
 export type ModeInfo={id:string;name?:string;label?:string;description?:string};
 export type NewSession={sessionId:string;modes?:{currentModeId?:string;availableModes?:ModeInfo[]};configOptions?:ConfigOption[];models?:{currentModelId?:string;availableModels?:{modelId:string;name?:string;description?:string}[]}};
 export type CreditState={sessionId:string;turnCredits:number;sessionCredits:number;turns:number;contextUsagePercentage?:number|null;turnDurationMs?:number|null};
 export type TurnResult={stopReason?:string;[key:string]:unknown};
+export type CliModel={model_id:string;model_name?:string;name?:string;description?:string;context_window_tokens?:number;rate_multiplier?:number;rate_unit?:string};
+export type PermissionPreset={id:string;name?:string;description?:string};
 
 const call=<T,>(command:string,args:Record<string,unknown>={})=>invoke<T>(command,args);
 
@@ -25,6 +27,8 @@ export const disconnect=()=>call<{running:boolean}>('kiro_disconnect');
 export const status=()=>call<{running:boolean;info:Connection|null}>('kiro_status');
 export const login=(path?:string)=>call<{started:boolean;path:string;next:string}>('kiro_login',{path:path??null});
 export const authenticate=(methodId:string)=>call<unknown>('kiro_authenticate',{methodId});
+export const models=()=>call<{models?:CliModel[];default_model?:string}>('kiro_models');
+export const permissionPresets=(mode:'list'|'stores'|'add'|'remove'='list',id?:string)=>call<{presets?:PermissionPreset[];stores?:unknown[];ok?:boolean}>('kiro_permission_presets',{mode,sessionId:id??null});
 export const newSession=(cwd:string,modeId?:string,modelId?:string)=>call<NewSession>('kiro_new_session',{cwd,modeId:modeId??null,modelId:modelId??null});
 export const loadSession=(sessionId:string,cwd:string)=>call<NewSession>('kiro_load_session',{sessionId,cwd});
 export const listSessions=(cwd?:string)=>call<{sessions?:unknown[]}>('kiro_list_sessions',{cwd:cwd??null});
@@ -58,5 +62,5 @@ export function onNotice(handler:(value:{method:string;params:unknown})=>void):P
  return listen<{method:string;params:unknown}>('kiro://notice',event=>handler(event.payload));
 }
 
-export {readToolCall,readText,sumCredits,statusOf} from './acp.ts';
-export type {ToolCall} from './acp.ts';
+export {readToolCall,readText,sumCredits,statusOf,meteringOf,configKind,EFFORT_LEVELS} from './acp.ts';
+export type {ToolCall,SessionMetering,ConfigKind} from './acp.ts';
