@@ -1,6 +1,21 @@
-# Mythos Kiro 1.6.0
+# Mythos Kiro 1.6.1
 
 Windows x64 build: NSIS installer, portable executable and SHA-256 checksums.
+
+## Fixed in 1.6.1
+
+Checked against a real Kiro CLI 3.10.2 on Windows.
+
+- The app now finds the CLI where the Windows installer puts it:
+  `%LOCALAPPDATA%\Kiro-Cli\kiro-cli.exe` (also `Kiro-Cli\bin`, `Programs\Kiro-Cli`
+  and `%ProgramFiles%\Kiro`).
+- Sign-in uses the official ACP `authenticate` request with the method Kiro
+  sends (`kiro-login-terminal`), not a hand-built command. The console-window
+  login stays as a fallback.
+- `loadSession` is read from `initialize`. Kiro CLI 3.10.2 reports
+  `loadSession: false`, so the app no longer tries `session/load` on it. A saved
+  task then starts a fresh Kiro session instead of failing.
+- Settings shows this capability, so the behavior is visible.
 
 Mythos Kiro is the Mythos Code 1.5.0 interface adapted to the official Kiro CLI
 coding agent over ACP. Same themes, settings and message rendering; a different

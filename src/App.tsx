@@ -75,9 +75,23 @@ export default function App(){
   finally{setBusy(false)}
  };
  const signIn=async()=>{
-  setBusy(true);
-  try{const result=await kiro.login(prefs.kiroPath||undefined);notify(result.next)}catch(e){setError(kiro.friendlyError(e))}
-  finally{setBusy(false)}
+  setBusy(true);setError('');
+  try{
+   let current=connection;
+   if(!current){current=await kiro.connect(prefs.kiroPath||undefined);setConnection(current)}
+   const methods=current.authMethods??[];
+   if(methods.length&&methods[0].id){
+    notify('Kiro is opening its sign-in. Finish it, then press Connect.');
+    await kiro.authenticate(methods[0].id);
+    try{const again=await kiro.connect(prefs.kiroPath||current.path);setConnection(again);notify(again.authenticated?'Signed in to Kiro.':'Sign-in is still pending. Finish it and press Connect.')}catch{/* sign-in may still be running */}
+   }else{
+    const result=await kiro.login(prefs.kiroPath||undefined);
+    notify(result.next);
+   }
+  }catch(e){
+   try{const result=await kiro.login(prefs.kiroPath||undefined);notify(result.next)}
+   catch{setError(kiro.friendlyError(e))}
+  }finally{setBusy(false)}
  };
 
  useEffect(()=>{void refresh()},[]);

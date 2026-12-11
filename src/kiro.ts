@@ -10,7 +10,7 @@ export const friendlyError=acpFriendly;
 export const kiroNative=isTauri();
 
 export type DetectResult={found:boolean;path:string;version:string;tried?:string[];hint?:string};
-export type Connection={running:boolean;path:string;version:string;authenticated:boolean;authMethods?:unknown;agentCapabilities?:Record<string,unknown>;agentInfo?:Record<string,unknown>;protocolVersion?:unknown};
+export type Connection={running:boolean;path:string;version:string;authenticated:boolean;loadSession?:boolean;authMethods?:{id?:string;name?:string;type?:string}[];agentCapabilities?:Record<string,unknown>;agentInfo?:Record<string,unknown>;protocolVersion?:unknown};
 export type ConfigOption={id:string;name?:string;label?:string;description?:string;currentValue?:unknown;options?:{value:string;name?:string;label?:string;description?:string}[]};
 export type ModeInfo={id:string;name?:string;label?:string;description?:string};
 export type NewSession={sessionId:string;modes?:{currentModeId?:string;availableModes?:ModeInfo[]};configOptions?:ConfigOption[];models?:{currentModelId?:string;availableModels?:{modelId:string;name?:string;description?:string}[]}};
@@ -24,6 +24,7 @@ export const connect=(path?:string,cwd?:string)=>call<Connection>('kiro_connect'
 export const disconnect=()=>call<{running:boolean}>('kiro_disconnect');
 export const status=()=>call<{running:boolean;info:Connection|null}>('kiro_status');
 export const login=(path?:string)=>call<{started:boolean;path:string;next:string}>('kiro_login',{path:path??null});
+export const authenticate=(methodId:string)=>call<unknown>('kiro_authenticate',{methodId});
 export const newSession=(cwd:string,modeId?:string,modelId?:string)=>call<NewSession>('kiro_new_session',{cwd,modeId:modeId??null,modelId:modelId??null});
 export const loadSession=(sessionId:string,cwd:string)=>call<NewSession>('kiro_load_session',{sessionId,cwd});
 export const listSessions=(cwd?:string)=>call<{sessions?:unknown[]}>('kiro_list_sessions',{cwd:cwd??null});

@@ -285,9 +285,16 @@ fn candidates() -> Vec<String> {
         extra.push(PathBuf::from(&home).join(".local/bin/kiro-cli"));
     }
     if let Ok(local) = std::env::var("LOCALAPPDATA") {
+        /* The Windows installer puts the binary in Kiro-Cli. */
+        extra.push(PathBuf::from(&local).join("Kiro-Cli/kiro-cli.exe"));
+        extra.push(PathBuf::from(&local).join("Kiro-Cli/bin/kiro-cli.exe"));
+        extra.push(PathBuf::from(&local).join("Programs/Kiro-Cli/kiro-cli.exe"));
         extra.push(PathBuf::from(&local).join("Programs/Kiro/kiro-cli.exe"));
         extra.push(PathBuf::from(&local).join("Kiro/bin/kiro-cli.exe"));
         extra.push(PathBuf::from(&local).join("Programs/kiro-cli/kiro-cli.exe"));
+    }
+    if let Ok(folder) = std::env::var("ProgramFiles") {
+        extra.push(PathBuf::from(&folder).join("Kiro/kiro-cli.exe"));
     }
     for candidate in extra {
         if candidate.is_file() {
@@ -479,11 +486,17 @@ pub async fn kiro_connect(app: AppHandle, state: State<'_, KiroState>, path: Opt
         .and_then(Value::as_array)
         .map(|list| list.len())
         .unwrap_or(0);
+    let load_session = result
+        .get("agentCapabilities")
+        .and_then(|caps| caps.get("loadSession"))
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
     let info = json!({
         "running": true,
         "path": path,
         "version": version,
         "authenticated": auth == 0,
+        "loadSession": load_session,
         "authMethods": result.get("authMethods").cloned().unwrap_or(Value::Null),
         "agentCapabilities": result.get("agentCapabilities").cloned().unwrap_or(Value::Null),
         "agentInfo": result.get("agentInfo").cloned().unwrap_or(Value::Null),
@@ -526,6 +539,14 @@ fn client(state: &State<'_, KiroState>) -> KiroResult<Arc<Acp>> {
         .ok()
         .and_then(|v| v.clone())
         .ok_or_else(|| "Kiro CLI is not connected. Connect it in Settings → Kiro.".to_string())
+}
+
+/* The official sign-in path: the client asks the agent to authenticate and
+   Kiro runs its own terminal login. No token passes through this app. */
+#[tauri::command]
+pub async fn kiro_authenticate(state: State<'_, KiroState>, method_id: String) -> KiroResult<Value> {
+    let acp = client(&state)?;
+    call(&acp, "authenticate", json!({"methodId": method_id}), Duration::from_secs(900)).await
 }
 
 #[tauri::command]

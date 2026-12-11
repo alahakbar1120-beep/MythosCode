@@ -30,6 +30,7 @@ pub fn run() {
             workspace::select_workspace,
             kiro::kiro_detect,
             kiro::kiro_login,
+            kiro::kiro_authenticate,
             kiro::kiro_connect,
             kiro::kiro_disconnect,
             kiro::kiro_status,

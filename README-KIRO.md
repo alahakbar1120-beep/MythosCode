@@ -1,4 +1,4 @@
-# Mythos Kiro 1.6.0
+# Mythos Kiro 1.6.1
 
 Mythos Kiro is a Windows desktop client for the official **Kiro CLI** coding
 agent, over **ACP** (Agent Client Protocol). You write one task. Kiro reads the
@@ -18,10 +18,14 @@ product and `main` are unchanged. `README.md` still documents Mythos Code only.
 ## Install Kiro CLI and sign in
 
 1. Install Kiro CLI from https://kiro.dev/docs/getting-started/installation/.
-2. Open a terminal and check the version:
+   On Windows the installer puts the binary here:
+   `C:\Users\<you>\AppData\Local\Kiro-Cli\kiro-cli.exe`.
+2. Check the version. If the terminal says *command not found*, the install
+   folder is not in `PATH`. Use the full path:
 
    ```bash
    kiro-cli --version
+   "%LOCALAPPDATA%\Kiro-Cli\kiro-cli.exe" --version
    ```
 
 3. Sign in. This opens a browser window:
@@ -46,7 +50,8 @@ The app never reads or copies your Kiro token. The CLI owns the sign-in.
 3. Press **Find again**. The app searches `PATH`, `%USERPROFILE%\.local\bin`,
    `%LOCALAPPDATA%\Programs\Kiro` and `~\.kiro\bin`.
 4. If Kiro CLI is not found, paste the full path to `kiro-cli.exe` and press
-   **Save**, then **Connect**.
+   **Save**, then **Connect**. On Windows that is usually
+   `C:\Users\<you>\AppData\Local\Kiro-Cli\kiro-cli.exe`.
 5. Press **Connect**. The status turns to *Connected* and shows the real
    version. If it says *signed out*, press **Sign in to Kiro** and finish the
    sign-in in the console window, then **Connect** again.

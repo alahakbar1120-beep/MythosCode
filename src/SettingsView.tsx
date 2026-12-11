@@ -64,9 +64,10 @@ export default function SettingsView({cat,prefs,patch,kiro,notify}:SettingsProps
       <button className="btn" onClick={()=>{patch({kiroPath:path.trim()});notify(path.trim()?'Path saved. Press Connect.':'The app searches for Kiro CLI.')}}>Save</button>
      </div>
     </Row>
-    <Row title="Sign in" help="Opens the official Kiro sign-in in a console window. The app never reads or stores your token.">
+    <Row title="Sign in" help="Asks Kiro to run its own sign-in. The app never reads or stores your token.">
      <button className="btn" onClick={()=>void kiro.signIn()} disabled={kiro.busy}>Sign in to Kiro</button>
     </Row>
+    {connection?.loadSession===false&&<p className="settings-note">This Kiro CLI version reports <code>loadSession: false</code>, so old tasks cannot be restored inside Kiro. Each new task after a restart starts a fresh Kiro session.</p>}
    </Card>
    <Card title="Credits" help="Reported by Kiro for each turn.">
     <p className="settings-note">Kiro sends a metadata notification with <code>meteringUsage</code> in credits. The app adds it up per turn and per session, and shows the real number. It does not estimate credits from tokens.</p>

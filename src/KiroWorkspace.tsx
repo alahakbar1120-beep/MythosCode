@@ -240,7 +240,9 @@ export default function KiroWorkspace({prefs,notify,kiro:link,onOpenSettings}:{
 
  async function openKiroSession(target:Session):Promise<string>{
   if(!target.cwd)throw new Error('Open a project folder first.');
-  if(target.kiroSessionId){
+  /* This CLI version may report loadSession: false. Then a saved task cannot be
+     restored inside Kiro, so a fresh Kiro session starts. */
+  if(target.kiroSessionId&&link.connection?.loadSession!==false){
    if(loaded.current.has(target.kiroSessionId))return target.kiroSessionId;
    try{
     const restored=await kiro.loadSession(target.kiroSessionId,target.cwd);
