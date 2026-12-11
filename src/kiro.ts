@@ -29,7 +29,7 @@ export const login=(path?:string)=>call<{started:boolean;path:string;next:string
 export const authenticate=(methodId:string)=>call<unknown>('kiro_authenticate',{methodId});
 export const models=()=>call<{models?:CliModel[];default_model?:string}>('kiro_models');
 export const permissionPresets=(mode:'list'|'stores'|'add'|'remove'='list',id?:string)=>call<{presets?:PermissionPreset[];stores?:unknown[];ok?:boolean}>('kiro_permission_presets',{mode,sessionId:id??null});
-export const newSession=(cwd:string,modeId?:string,modelId?:string)=>call<NewSession>('kiro_new_session',{cwd,modeId:modeId??null,modelId:modelId??null});
+export const newSession=(cwd:string,modeId?:string,modelId?:string,effortId?:string)=>call<NewSession>('kiro_new_session',{cwd,modeId:modeId??null,modelId:modelId??null,effortId:effortId??null});
 export const loadSession=(sessionId:string,cwd:string)=>call<NewSession>('kiro_load_session',{sessionId,cwd});
 export const listSessions=(cwd?:string)=>call<{sessions?:unknown[]}>('kiro_list_sessions',{cwd:cwd??null});
 export const setConfigOption=(sessionId:string,configId:string,value:string)=>call<unknown>('kiro_set_config_option',{sessionId,configId,value});

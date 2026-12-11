@@ -1,4 +1,4 @@
-# Mythos Kiro 1.6.2
+# Mythos Kiro 1.6.3
 
 Windows x64 build: NSIS installer, portable executable and SHA-256 checksums.
 

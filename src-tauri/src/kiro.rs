@@ -697,7 +697,7 @@ pub async fn kiro_permission_presets(
 }
 
 #[tauri::command]
-pub async fn kiro_new_session(app: AppHandle, state: State<'_, KiroState>, cwd: String, mode_id: Option<String>, model_id: Option<String>) -> KiroResult<Value> {
+pub async fn kiro_new_session(app: AppHandle, state: State<'_, KiroState>, cwd: String, mode_id: Option<String>, model_id: Option<String>, effort_id: Option<String>) -> KiroResult<Value> {
     let acp = client(&state)?;
     let mut meta = serde_json::Map::new();
     if let Some(mode) = mode_id.filter(|v| !v.is_empty()) {
@@ -705,6 +705,9 @@ pub async fn kiro_new_session(app: AppHandle, state: State<'_, KiroState>, cwd: 
     }
     if let Some(model) = model_id.filter(|v| !v.is_empty()) {
         meta.insert("modelId".into(), Value::String(model));
+    }
+    if let Some(effort) = effort_id.filter(|v| !v.is_empty()) {
+        meta.insert("effort".into(), Value::String(effort));
     }
     let mut params = json!({"cwd": cwd, "mcpServers": []});
     if !meta.is_empty() {

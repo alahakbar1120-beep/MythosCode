@@ -48,7 +48,7 @@ function loadState():{projects:Project[];sessions:Session[]}{
     /* Per-task defaults before any session exists, so the selectors are
        usable at once. The CLI answer may overwrite them later. */
     modelId:typeof item.modelId==='string'?item.modelId:undefined,
-    effort:typeof item.effort==='string'?item.effort:undefined,
+    effort:typeof item.effort==='string'?item.effort:'Medium',
     permissionLevel:typeof item.permissionLevel==='string'?item.permissionLevel:undefined,
     permissionPresetId:typeof item.permissionPresetId==='string'?item.permissionPresetId:undefined,
     contextPct:typeof item.contextPct==='number'?item.contextPct:undefined,
@@ -85,8 +85,10 @@ export default function KiroWorkspace({prefs,notify,kiro:link,onOpenSettings}:{
 }){
  const initial=useRef(loadState());
  const [projects,setProjects]=useState<Project[]>(initial.current.projects);
- const [sessions,setSessions]=useState<Session[]>(()=>initial.current.sessions.length?initial.current.sessions:[{id:uid(),title:'New task',messages:[],activity:[],changed:[],updated:now(),credits:0,turns:0}]);
+ const [sessions,setSessions]=useState<Session[]>(()=>initial.current.sessions.length?initial.current.sessions:[{id:uid(),title:'New task',messages:[],activity:[],changed:[],updated:now(),credits:0,turns:0,effort:'Medium'}]);
  const [activeId,setActiveId]=useState(()=>initial.current.sessions[0]?.id??'');
+ const sessionsRef=useRef(sessions);
+ useEffect(()=>{sessionsRef.current=sessions},[sessions]);
  const [draft,setDraft]=useState('');
  const [busy,setBusy]=useState(false);
  const [permission,setPermission]=useState<PermissionRequest|null>(null);
@@ -155,7 +157,7 @@ export default function KiroWorkspace({prefs,notify,kiro:link,onOpenSettings}:{
   alive.current=true;
   const stops:Promise<()=>void>[]=[];
   stops.push(kiro.onUpdate(payload=>{
-   const target=sessions.find(item=>item.kiroSessionId&&item.kiroSessionId===payload.sessionId);
+   const target=sessionsRef.current.find(item=>item.kiroSessionId&&item.kiroSessionId===payload.sessionId);
    if(!target)return;
    const update=(payload.update??{}) as Record<string,unknown>;
    const kind=String(update.sessionUpdate??update.type??'');
@@ -215,7 +217,7 @@ export default function KiroWorkspace({prefs,notify,kiro:link,onOpenSettings}:{
    upsertActivity(target.id,{id:uid(),label:'Agent event: '+kind,at:now(),status:'done'});
   }));
   stops.push(kiro.onCredits(value=>{
-   const target=sessions.find(item=>item.kiroSessionId===value.sessionId);
+   const target=sessionsRef.current.find(item=>item.kiroSessionId===value.sessionId);
    if(!target)return;
    const work=working.current;
    if(work&&work.local===target.id)work.credits+=Number(value.turnCredits)||0;
@@ -263,7 +265,7 @@ export default function KiroWorkspace({prefs,notify,kiro:link,onOpenSettings}:{
 
  function newSession(){
   if(busy)return;
-  const next:Session={id:uid(),title:'New task',project:session?.project,cwd:session?.cwd,messages:[],activity:[],changed:[],updated:now(),credits:0,turns:0,modelId:session?.modelId,effort:session?.effort,permissionLevel:session?.permissionLevel,permissionPresetId:session?.permissionPresetId};
+  const next:Session={id:uid(),title:'New task',project:session?.project,cwd:session?.cwd,messages:[],activity:[],changed:[],updated:now(),credits:0,turns:0,modelId:session?.modelId,effort:session?.effort??'Medium',permissionLevel:session?.permissionLevel,permissionPresetId:session?.permissionPresetId};
   setSessions(old=>[next,...old]);setActiveId(next.id);setDraft('');setSideOpen(false);
  }
  function removeSession(id:string){
@@ -291,7 +293,7 @@ export default function KiroWorkspace({prefs,notify,kiro:link,onOpenSettings}:{
   const existing=projects.find(item=>item.path===path);
   const project=existing??{id:uid(),name,path};
   if(!existing)setProjects(old=>[...old,project]);
-  const next:Session={id:uid(),title:'New task',project:project.name,cwd:path,messages:[],activity:[],changed:[],updated:now(),credits:0,turns:0,modelId:session?.modelId,effort:session?.effort,permissionLevel:session?.permissionLevel,permissionPresetId:session?.permissionPresetId};
+  const next:Session={id:uid(),title:'New task',project:project.name,cwd:path,messages:[],activity:[],changed:[],updated:now(),credits:0,turns:0,modelId:session?.modelId,effort:session?.effort??'Medium',permissionLevel:session?.permissionLevel,permissionPresetId:session?.permissionPresetId};
   setSessions(old=>[next,...old]);setActiveId(next.id);setSideOpen(false);
   setNotice(project.name+' is open');
  }
@@ -340,7 +342,7 @@ export default function KiroWorkspace({prefs,notify,kiro:link,onOpenSettings}:{
   if(busy)return;
   const first=sessions.find(item=>item.cwd===project.path);
   if(first){setActiveId(first.id);setSideOpen(false);return}
-  const next:Session={id:uid(),title:'New task',project:project.name,cwd:project.path,messages:[],activity:[],changed:[],updated:now(),credits:0,turns:0};
+  const next:Session={id:uid(),title:'New task',project:project.name,cwd:project.path,messages:[],activity:[],changed:[],updated:now(),credits:0,turns:0,effort:session?.effort??'Medium'};
   setSessions(old=>[next,...old]);setActiveId(next.id);setSideOpen(false);
  }
 
@@ -361,7 +363,7 @@ export default function KiroWorkspace({prefs,notify,kiro:link,onOpenSettings}:{
     setNotice('Kiro could not restore the earlier session, so a new one starts now.');
    }
   }
-  const created=await kiro.newSession(target.cwd,target.modeId,target.modelId);
+  const created=await kiro.newSession(target.cwd,target.modeId,target.modelId,target.effort?target.effort.toLowerCase():undefined);
   loaded.current.add(created.sessionId);
   patchSession(target.id,value=>({
    ...value,kiroSessionId:created.sessionId,
@@ -469,12 +471,13 @@ export default function KiroWorkspace({prefs,notify,kiro:link,onOpenSettings}:{
   }catch(error){setNotice(kiro.friendlyError(error))}
  }
  async function changeOption(option:ConfigOption,value:string){
-  const apply=()=>patchSession(session.id,value=>({...value,configOptions:(value.configOptions??[]).map(item=>item.id===option.id?{...item,currentValue:value}:item),...configDefaults(null,value,option)}));
+  const kind=kiro.configKind(option);
+  const apply=()=>patchSession(session.id,current=>({...current,configOptions:(current.configOptions??[]).map(item=>item.id===option.id?{...item,currentValue:value}:item),...(kind==='model'?{modelId:value}:{}),...(kind==='permission'?{permissionLevel:value}:{}),...(kind==='mode'?{modeId:value}:{}),...(kind==='effort'?{effort:value}:{})}));
   if(!session?.kiroSessionId){apply();return}
   try{
    const result=await kiro.setConfigOption(session.kiroSessionId,option.id,value) as {configOptions?:ConfigOption[]} | undefined;
    apply();
-   if(result?.configOptions)patchSession(session.id,value=>({...value,configOptions:result.configOptions,...configDefaults(result.configOptions,value)}));
+   if(result?.configOptions)patchSession(session.id,current=>({...current,configOptions:result.configOptions,...configDefaults(result.configOptions,current)}));
   }catch(error){setNotice(kiro.friendlyError(error))}
  }
 
@@ -596,16 +599,8 @@ export default function KiroWorkspace({prefs,notify,kiro:link,onOpenSettings}:{
       <button type="button" className="composer-btn" onClick={()=>void chooseFolder()} disabled={busy}><Folder size={13}/>{session.project||'No project'}</button>
       <ModelMenu models={visibleModels} model={activeModel??cliModels.find(item=>item.model_id==='auto')?.model_id??''} effort={session.effort??'Medium'} hasEffort={hasEffort}
        onModel={id=>{void pickModel(id)}} onEffort={value=>{patchSession(session.id,current=>({...current,effort:value}));if(effortOption)void changeOption(effortOption,value)}} disabled={busy}/>
-      {!!session.modes?.length&&<label className="kiro-select" title="Kiro mode from this session">
-       <select value={session.modeId??''} onChange={event=>void changeMode(event.target.value)} disabled={busy}>
-        {session.modes.map(mode=><option key={mode.id} value={mode.id}>{mode.name??mode.label??mode.id}</option>)}
-       </select>
-      </label>}
-      {!session.modes?.length&&modeOption&&<label className="kiro-select" title={modeOption.description??modeOption.name??'Mode'}>
-       <select value={String(modeOption.currentValue??session.modeId??'')} onChange={event=>void changeOption(modeOption,event.target.value)} disabled={busy}>
-        {modeOption.options!.map(choice=><option key={choice.value} value={choice.value}>{choice.name??choice.label??choice.value}</option>)}
-       </select>
-      </label>}
+
+
      </div>
      <textarea ref={composerRef} value={draft} rows={1}
       onChange={event=>{setDraft(event.target.value);event.target.style.height='auto';event.target.style.height=Math.min(event.target.scrollHeight,200)+'px'}}
@@ -615,13 +610,7 @@ export default function KiroWorkspace({prefs,notify,kiro:link,onOpenSettings}:{
       <span className="composer-hint">{connected?(link.connection?.authenticated===false?'Signed out of Kiro':'Connected to Kiro CLI'):'Kiro CLI is not connected'}</span>
       <span style={{flex:1}}/>
       {ctxPct!==undefined&&<ContextMeter used={ctxPct} limit={100} label={`Context ${ctxPct.toFixed(1)}% · reported by Kiro`}/>}
-      {presets.length>0&&<label className="code-access" title="Permission preset from Kiro">
-       <ShieldCheck size={13}/>
-       <select value={session.permissionPresetId??''} onChange={event=>void changePermissionPreset(event.target.value)} disabled={busy} aria-label="Permission preset">
-        <option value="">Permissions…</option>
-        {presets.map(preset=><option key={preset.id} value={preset.id}>{preset.name??preset.id}</option>)}
-       </select>
-      </label>}
+
       {permissionOption&&<label className="code-access" title={permissionOption.description??permissionOption.name??'Permission level'}>
        <ShieldCheck size={13}/>
        <select value={String(permissionOption.currentValue??session.permissionLevel??'')} onChange={event=>void changeOption(permissionOption,event.target.value)} disabled={busy} aria-label="Permission level">
