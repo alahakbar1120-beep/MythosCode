@@ -1,35 +1,21 @@
-import type {Provider} from './models';
-
 export type Theme='Mythos'|'Claude'|'Codex';
 export type FontChoice='System'|'Serif'|'Mono';
 export type Tone='Dark'|'Light'|'System';
 
 export type Prefs={
  theme:Theme;tone:Tone;motion:boolean;
- providerAccounts:Record<Provider,string>;
- chatModel:string;chatEffort:string;
- outputLength:number;contextWindow:number;
- fontSize:number;enterSend:boolean;autoScroll:boolean;
- instructions:string;memoryEnabled:boolean;
+ fontSize:number;fontFamily:FontChoice;uiScale:number;
+ enterSend:boolean;autoScroll:boolean;showActivity:boolean;showFiles:boolean;
  replyNotifications:boolean;soundReply:boolean;soundPermission:boolean;
- fontFamily:FontChoice;
- personalStyle:string;personalFriendliness:string;personalEnthusiasm:string;
- personalEmoji:string;personalVisual:string;personalHeadings:string;
- uiScale:number;
+ kiroPath:string;
 };
 
 export const defaultPrefs:Prefs={
  theme:'Mythos',tone:'Dark',motion:true,
- providerAccounts:{gemini:'',nvidia:'',groq:''},
- chatModel:'gemini-3.8-flash',chatEffort:'Medium',
- outputLength:16384,contextWindow:256000,
- fontSize:16,enterSend:false,autoScroll:true,
- instructions:'',memoryEnabled:true,
+ fontSize:16,fontFamily:'System',uiScale:100,
+ enterSend:false,autoScroll:true,showActivity:true,showFiles:true,
  replyNotifications:false,soundReply:true,soundPermission:true,
- fontFamily:'System',
- personalStyle:'Default',personalFriendliness:'Default',personalEnthusiasm:'Default',
- personalEmoji:'Sometimes',personalVisual:'Standard',personalHeadings:'Default',
- uiScale:100
+ kiroPath:''
 };
 
 /* Old names from earlier builds migrate to the current theme set. */

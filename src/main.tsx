@@ -7,4 +7,5 @@ import './interface.css';
 import './app.css';
 import './stage1.css';
 import './stage2.css';
+import './kiro.css';
 createRoot(document.getElementById('root')!).render(<React.StrictMode><App /></React.StrictMode>);

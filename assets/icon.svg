@@ -1,4 +1,7 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
-  <rect x="6" y="6" width="500" height="500" rx="104" fill="#262a30"/>
-  <path fill-rule="evenodd" fill="#ffffff" d="M128 249a137 137 0 1 0 274 0a137 137 0 1 0-274 0M222 217a135 135 0 1 0 270 0a135 135 0 1 0-270 0"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+  <!-- Mythos Kiro mark: white ghost on a rounded grey square. No gradients. -->
+  <rect width="512" height="512" rx="112" fill="#5b6068"/>
+  <path d="M176 154c0-22 26-33 42-17l11 11c15 14 37 14 52 0l11-11c16-16 42-5 42 17v205c0 15-16 22-27 13l-18-13a19 19 0 0 0-23 0l-11 8a19 19 0 0 1-23 0l-11-8a19 19 0 0 0-23 0l-18 13c-11 9-27 2-27-13Z" fill="#ffffff"/>
+  <circle cx="225" cy="245" r="21" fill="#5b6068"/>
+  <circle cx="289" cy="245" r="21" fill="#5b6068"/>
 </svg>

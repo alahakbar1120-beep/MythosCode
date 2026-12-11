@@ -1,718 +1,123 @@
 import * as React from 'react';
-import {useEffect,useRef,useState} from 'react';
-import CodeWorkspace from './CodeWorkspace';
-import RichMessage from './RichMessage';
-import {CommandSuggestions,MemorySettings,INSTRUCTION_LIMIT} from './ContextPanels';
-import {instructionsFor,slug} from './contextTools';
-import type {SkillRef as Skill} from './contextTools';
-import {ContextMeter} from './ContextMeter';
-import {budgetTokens,effectiveWindow,meterLabel} from './contextBudget';
-import {summarizeLocally,COMPACT_NOTICE} from './compaction';
-import {readMemoryFile,writeMemoryFile,clearMemoryFile,memoryInstruction,extractMemoryUpdate,MEMORY_LIMIT} from './memoryFile';
-import {defaultPrefs,migrateTheme} from './prefs';
-import type {Prefs,Theme,Tone,FontChoice} from './prefs';
+import {useEffect,useState} from 'react';
+import {Copy,Maximize2,Minus,Search,Settings as SettingsIcon,X} from 'lucide-react';
+import {getCurrentWindow} from '@tauri-apps/api/window';
+import KiroWorkspace from './KiroWorkspace';
+import type {KiroLink} from './KiroWorkspace';
 import SettingsView,{settingsCategories} from './SettingsView';
 import type {SettingsCat} from './SettingsView';
-import {playSound} from './sound';
-import * as provider from './provider';
-import {readPicked,droppedFiles,makeZip,safePath} from './archive';
-import type {PickedFile} from './archive';
-import type {ChangeEvent,FormEvent} from 'react';
-import AccountPanel from './AccountPanel';
-import {getCurrentWindow} from '@tauri-apps/api/window';
-import ModelMenu from './ModelMenu';
-import {builtinSkills} from './builtinSkills';
-import {models,modelsOf,modelById,remainingToday,commitUsage,releaseUsage,chatTokens,estimateTokens,providerName} from './models';
-import type {Provider} from './models';
-import {ArrowDown,ArrowLeft,ArrowRight,ArrowUp,Bell,BookOpen,Check,ChevronRight,Code2,Copy,Download,File,FileCode2,Folder,Info,Image as ImageIcon,KeyRound,Maximize2,Menu,MessageSquare,Minus,PanelTop,Paperclip,Plus,Search,Settings,Square,SquarePen,Sparkles,Sun,Terminal,Trash2,X,RefreshCw} from 'lucide-react';
+import Mark from './Mark';
+import * as kiro from './kiro';
+import {defaultPrefs,migrateTheme} from './prefs';
+import type {Prefs} from './prefs';
 
-type Page='chat'|'settings';
-type Message={id:string;role:'user'|'assistant';text:string;files?:string[];images?:string[];demo?:boolean;interrupted?:boolean;artifact?:boolean;artifactHTML?:string;artifactName?:string;attachmentText?:string;error?:string;modelLabel?:string;receiving?:boolean;usage?:{tokens:number;durationMs:number;speed:number}};
-type Chat={id:string;title:string;messages:Message[];summary?:string};
-const uid=()=>globalThis.crypto?.randomUUID?.()??Math.random().toString(36).slice(2);
-type BuildArtifact={id:string;name:string;project:string;size:number;modified:number;kind:string;path?:string};
-const ARTIFACT_KINDS=['html','apk','exe'];
-const formatBytes=(value:number)=>value>=1048576?(value/1048576).toFixed(1)+' MB':value>=1024?Math.round(value/1024)+' KB':value+' B';
-const formatTokens=(value:number)=>value>=1_000_000?(value/1_000_000).toFixed(1)+'M':value>=1000?(value/1000).toFixed(value>=10000?0:1)+'K':String(value);
-function load<T,>(key:string,fallback:T):T{try{const v=localStorage.getItem(key);return v?JSON.parse(v) as T:fallback}catch{return fallback}}
-/* The model puts its title on the first line; the line is removed from the
-   visible answer. */
-function takeTitle(text:string):{text:string;title:string}{
- const match=/^\s*TITLE:\s*(.+?)\s*(?:\n|$)/i.exec(text);
- if(!match)return {text,title:''};
- const title=match[1].replace(/^["'«(“]+|["'»)”]+$/g,'').trim().slice(0,60);
- return {text:text.slice(match[0].length).replace(/^\s+/,''),title};
-}
-const safeHTML=(html:string)=>'<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; script-src \'unsafe-inline\'; style-src \'unsafe-inline\'; img-src data: blob:; font-src data:; connect-src \'none\'; form-action \'none\'; base-uri \'none\'">'+html;
+function load<T,>(key:string,fallback:T):T{try{const value=localStorage.getItem(key);return value?JSON.parse(value) as T:fallback}catch{return fallback}}
 
-function Mark({size=36}:{size?:number}){return <svg width={size} height={size} viewBox="0 0 32 32" role="img" aria-label="Mythos"><path d="M21.8 4.6a12 12 0 1 0 5.6 21.8A13.1 13.1 0 0 1 21.8 4.6Z" fill="currentColor"/></svg>}
 function TitleBar(){
- const win=provider.native?getCurrentWindow():null;
+ const win=kiro.kiroNative?getCurrentWindow():null;
  const [maximized,setMaximized]=useState(false);
- useEffect(()=>{if(!win)return;let live=true;void win.isMaximized().then(v=>{if(live)setMaximized(v)});const un=win.onResized(()=>{void win.isMaximized().then(v=>{if(live)setMaximized(v)})});return()=>{live=false;void un.then(f=>f())}},[win]);
- return <div className="titlebar" data-tauri-drag-region><div className="titlebar-controls"><button aria-label="Minimize" title="Minimize" onClick={()=>void win?.minimize()}><Minus size={14}/></button><button aria-label={maximized?'Restore':'Maximize'} title={maximized?'Restore':'Maximize'} onClick={()=>void win?.toggleMaximize()}>{maximized?<Copy size={11}/>:<Maximize2 size={11}/>}</button><button aria-label="Close window" title="Close" className="close" onClick={()=>void win?.close()}><X size={14}/></button></div></div>
-}
-function IconBtn({label,onClick,children,active=false,disabled=false}:{label:string;onClick:()=>void;children:React.ReactNode;active?:boolean;disabled?:boolean}){
- return <button type="button" aria-label={label} title={label} className={'icon-sm'+(active?' selected':'')} onClick={onClick} disabled={disabled}>{children}</button>
-}
-function Toggle({label,on,onChange}:{label:string;on:boolean;onChange:()=>void}){
- return <button type="button" role="switch" aria-label={label} aria-checked={on} className={'toggle'+(on?' on':'')} onClick={onChange}><i/></button>
-}
-/* Small pill switch for Chat and Code. The thumb slides to the fixed slot of
-   the picked side, so it never leaves the track. */
-function ModeSwitch({mode,onChange,className=''}:{mode:'Chat'|'Code';onChange:(mode:'Chat'|'Code')=>void;className?:string}){
- /* The pill is drawn again when the mode changes, because it lives in the
-    header of the mode it serves. It starts on the side of the old mode and
-    slides to the new one, so the highlight always moves instead of blinking. */
- const [slid,setSlid]=useState(false);
- useEffect(()=>{
-  let second=0;
-  const first=requestAnimationFrame(()=>{second=requestAnimationFrame(()=>setSlid(true))});
-  return()=>{cancelAnimationFrame(first);cancelAnimationFrame(second)};
- },[]);
- const right=slid?mode==='Code':mode!=='Code';
- return <div className={'mode-switch '+className} role="tablist" aria-label="Chat or Code">
-  <span className={'mode-thumb'+(right?' right':'')+(slid?'':' glide-in')} aria-hidden="true"/>
-  <button type="button" role="tab" aria-selected={mode==='Chat'} className={mode==='Chat'?'active':''} onClick={()=>onChange('Chat')}><MessageSquare size={13}/><span>Chat</span></button>
-  <button type="button" role="tab" aria-selected={mode==='Code'} className={mode==='Code'?'active':''} onClick={()=>onChange('Code')}><Terminal size={13}/><span>Code</span></button>
- </div>
+ useEffect(()=>{if(!win)return;let live=true;void win.isMaximized().then(value=>{if(live)setMaximized(value)});const un=win.onResized(()=>{void win.isMaximized().then(value=>{if(live)setMaximized(value)})});return()=>{live=false;void un.then(fn=>fn())}},[win]);
+ return <div className="titlebar" data-tauri-drag-region><div className="titlebar-controls">
+  <button aria-label="Minimize" title="Minimize" onClick={()=>void win?.minimize()}><Minus size={14}/></button>
+  <button aria-label={maximized?'Restore':'Maximize'} title={maximized?'Restore':'Maximize'} onClick={()=>void win?.toggleMaximize()}>{maximized?<Copy size={11}/>:<Maximize2 size={11}/>}</button>
+  <button aria-label="Close window" title="Close" className="close" onClick={()=>void win?.close()}><X size={14}/></button>
+ </div></div>
 }
 
-function Sidebar({mobile=false,collapsed=false,ctx}:{mobile?:boolean;collapsed?:boolean;ctx:any}){
- const {filteredChats,active,page,desktopMode,query,setQuery,newChat,openChat,setRenameId,setName,setEditor,deleteChat,ask,nav,setDrawer,setDesktopNav}=ctx;
- return <aside className={'side'+(mobile?' side-mobile':'')+(mobile&&ctx.drawer?' open':'')+(collapsed?' collapsed':'')} aria-label="Navigation" inert={mobile?!ctx.drawer:collapsed} aria-hidden={mobile?!ctx.drawer:collapsed?true:undefined}>
-  <div className="side-head">
-   <span className="side-mark"><Mark size={26}/></span>
-   <strong className="side-brand-name">Mythos</strong>
-   {mobile?<IconBtn label="Close navigation" onClick={()=>ctx.setDrawer(false)}><X size={17}/></IconBtn>:<IconBtn label="Collapse sidebar" onClick={()=>setDesktopNav(false)}><Menu size={17}/></IconBtn>}
-  </div>
-  <button className="side-new" onClick={()=>{newChat();ctx.setDrawer(false)}}><SquarePen size={16}/>New chat</button>
-  <label className="side-search"><Search size={14}/><input value={query} onChange={e=>setQuery(e.target.value)} placeholder="Search chats" aria-label="Search chats"/></label>
-  <div className="side-label">Chats</div>
-  <div className="side-list">
-   {filteredChats.map((item:any)=><div className={'side-chat'+(active===item.id&&page==='chat'&&desktopMode==='Chat'?' current':'')} key={item.id}>
-    <button className="side-chat-open" onClick={()=>{openChat(item.id);ctx.setDrawer(false)}}><span>{item.title}</span></button>
-    <span className="side-chat-actions">
-     <IconBtn label="Rename chat" onClick={()=>{setRenameId(item.id);setName(item.title);setEditor('rename')}}><SquarePen size={13}/></IconBtn>
-     <IconBtn label="Delete chat" onClick={()=>ask('Delete chat?','This conversation and its messages are removed from this device.',()=>deleteChat(item.id))}><Trash2 size={13}/></IconBtn>
-    </span>
-   </div>)}
-   {!filteredChats.length&&<p className="empty-note">No chats yet</p>}
-  </div>
-  <div className="side-foot">
-   <button className="side-settings" onClick={()=>{nav('settings');ctx.setDrawer(false)}}><Settings size={18}/><span>Settings</span></button>
-  </div>
- </aside>
-}
-
-function App(){
+export default function App(){
  const [prefs,setPrefs]=useState<Prefs>(()=>{
-  const stored=load<Partial<Prefs>&{chatAccount?:string}>('mythic.prefs',{});
-  const legacy=stored.providerAccounts??{gemini:stored.chatAccount??'',nvidia:'',groq:''};
-  const accounts={gemini:legacy.gemini??'',nvidia:legacy.nvidia??'',groq:legacy.groq??''};
-  const rawFont=String((stored as {fontFamily?:string}).fontFamily??'');
-  const font=rawFont==='PT Serif'?'Serif':rawFont==='JetBrains Mono'?'Mono':'System';
-  /* Three old instruction fields merge into one shared field. */
-  const record=stored as Record<string,unknown>;
-  const merged=[record.instructions,record.chatMemory,record.codeMemory].map(value=>typeof value==='string'?value.trim():'').filter(Boolean).join('\n');
-  for(const key of ['chatMemory','codeMemory','chatMemoryEnabled','codeMemoryEnabled','backgroundReplies','hapticCompletion'])delete record[key];
-  return {...defaultPrefs,...stored,theme:migrateTheme(stored.theme),tone:stored.tone??defaultPrefs.tone,providerAccounts:accounts,fontFamily:font as FontChoice,instructions:merged,uiScale:stored.uiScale??defaultPrefs.uiScale};
+  const stored=load<Partial<Prefs>>('mythokiro.prefs',{});
+  return {...defaultPrefs,...stored,theme:migrateTheme(stored.theme),tone:stored.tone??defaultPrefs.tone,uiScale:stored.uiScale??defaultPrefs.uiScale};
  });
- const [accounts,setAccounts]=useState<Record<Provider,string[]>>({gemini:[],nvidia:[],groq:[]});
- const [accountProvider,setAccountProvider]=useState<Provider>('gemini');
- const [usageTick,setUsageTick]=useState(0);
- const [reduceMotion,setReduceMotion]=useState(()=>matchMedia('(prefers-reduced-motion: reduce)').matches);
- const [showJump,setShowJump]=useState(false);
- const [confirmBox,setConfirmBox]=useState<{title:string;body:string;confirmLabel:string;action:()=>void}|null>(null);
- const ask=(title:string,body:string,action:()=>void,confirmLabel='Delete')=>setConfirmBox({title,body,confirmLabel,action});
- const request=useRef<string|null>(null);
- const generation=useRef(0);
- const sendLock=useRef(false);
- const streamedText=useRef('');
- const scrollRef=useRef<HTMLElement>(null);
- const following=useRef(true);
- const [artifactTarget,setArtifactTarget]=useState<{chatId:string;messageId:string}|null>(null);
- const [artifactOriginal,setArtifactOriginal]=useState('');
- const requestTarget=useRef<{chatId:string;messageId:string}|null>(null);
- const activeModel=modelById(prefs.chatModel);
- const chatProvider=activeModel.provider;
- const chatAccount=prefs.providerAccounts[chatProvider]??'';
- const cloudReady=!!chatAccount&&accounts[chatProvider].includes(chatAccount);
- const live=cloudReady;
- const modelName=activeModel.name;
- void usageTick;
- const quota=remainingToday(chatProvider,chatAccount,prefs.chatModel);
- const connectedProviders=(Object.keys(accounts) as Provider[]).filter(p=>(accounts[p]||[]).length>0);
- const chatModels=connectedProviders.length?models.filter(m=>connectedProviders.includes(m.provider)):[];
- const [artifactHTML,setArtifactHTML]=useState('');
- const [chats,setChats]=useState<Chat[]>(()=>load<Chat[]>('mythic.chats',[{id:'welcome',title:'New chat',messages:[]}]).map(c=>({...c,messages:c.messages.map(m=>m.receiving?{...m,receiving:false,interrupted:true,error:'Previous session was interrupted.'}:m)})));
- const [active,setActive]=useState(()=>load('mythic.active','welcome'));
- const [page,setPage]=useState<Page>('chat');
- const [desktop,setDesktop]=useState(()=>matchMedia('(min-width: 900px)').matches);
- const [desktopMode,setDesktopMode]=useState<'Chat'|'Code'>(()=>load('mythic.desktopMode','Chat'));
- const [slide,setSlide]=useState<'next'|'prev'>('next');
- const [desktopNav,setDesktopNav]=useState(true);
- const [keyboard,setKeyboard]=useState(false);
- const [focused,setFocused]=useState(false);
- const [settingCat,setSettingCat]=useState<SettingsCat>('appearance');
- const [settingSearch,setSettingSearch]=useState('');
- const [sheet,setSheet]=useState<'account'|'attach'|null>(null);
- const [drawer,setDrawer]=useState(false);
- const [paletteOpen,setPaletteOpen]=useState(false);
- const [paletteQuery,setPaletteQuery]=useState('');
- const [draft,setDraft]=useState('');
- const [caret,setCaret]=useState(0);
- const [memory,setMemory]=useState(()=>readMemoryFile());
- const [buildArtifacts,setBuildArtifacts]=useState<BuildArtifact[]>(()=>load<BuildArtifact[]>('mythos.artifacts',[]));
- const [files,setFiles]=useState<PickedFile[]>([]);
- const [images,setImages]=useState<{name:string;dataUrl:string}[]>([]);
- const [dragging,setDragging]=useState(false);
- const dragDepth=useRef(0);
- const folderInput=useRef<HTMLInputElement>(null);
- const [editIndex,setEditIndex]=useState<number|null>(null);
- const [diskSkillEdit,setDiskSkillEdit]=useState<string|null>(null);
- const [query,setQuery]=useState('');
- const [busy,setBusy]=useState(false);
- const [autoRetry,setAutoRetry]=useState<{chatId:string;msgId:string;attempts:number}|null>(null);
+ const [page,setPage]=useState<'workspace'|'settings'>('workspace');
+ const [cat,setCat]=useState<SettingsCat>('kiro');
+ const [search,setSearch]=useState('');
  const [toast,setToast]=useState('');
- const [artifact,setArtifact]=useState(false);
- const [artifactTab,setArtifactTab]=useState<'Preview'|'Code'>('Preview');
+ const [reduceMotion,setReduceMotion]=useState(()=>matchMedia('(prefers-reduced-motion: reduce)').matches);
  const [systemDark,setSystemDark]=useState(()=>matchMedia('(prefers-color-scheme: dark)').matches);
- const [skills,setSkills]=useState<Skill[]>(()=>load('mythic.skills',[]));
- const [diskSkills,setDiskSkills]=useState<Skill[]>([]);
- const [skillsPath,setSkillsPath]=useState('');
- const allSkills=[...builtinSkills,...diskSkills,...skills.filter(s=>!builtinSkills.some(b=>slug(b.name)===slug(s.name))&&!diskSkills.some(d=>slug(d.name)===slug(s.name)))];
- const [editor,setEditor]=useState<'skill'|'rename'|null>(null);
- const [name,setName]=useState('');
- const [body,setBody]=useState('');
- const [renameId,setRenameId]=useState('');
- const fileInput=useRef<HTMLInputElement>(null);
- const imageInput=useRef<HTMLInputElement>(null);
- const textarea=useRef<HTMLTextAreaElement>(null);
- const timer=useRef<ReturnType<typeof setTimeout>|null>(null);
- const migratedMemory=useRef(false);
+ const [detected,setDetected]=useState<kiro.DetectResult|null>(null);
+ const [connection,setConnection]=useState<kiro.Connection|null>(null);
+ const [busy,setBusy]=useState(false);
+ const [error,setError]=useState('');
 
- const chat=chats.find(c=>c.id===active)??chats[0];
- const messages=chat?.messages??[];
+ const notify=(text:string)=>setToast(text);
  const tone=prefs.tone==='System'?(systemDark?'Dark':'Light'):prefs.tone;
 
- useEffect(()=>{const viewport=window.visualViewport;if(!viewport)return;const update=()=>{setKeyboard(window.innerHeight-viewport.height>130);document.documentElement.style.setProperty('--visible-height',viewport.height+'px')};update();viewport.addEventListener('resize',update);window.addEventListener('resize',update);return()=>{viewport.removeEventListener('resize',update);window.removeEventListener('resize',update);document.documentElement.style.removeProperty('--visible-height')}},[]);
+ useEffect(()=>{localStorage.setItem('mythokiro.prefs',JSON.stringify(prefs))},[prefs]);
  useEffect(()=>{const media=matchMedia('(prefers-reduced-motion: reduce)');const change=()=>setReduceMotion(media.matches);media.addEventListener('change',change);return()=>media.removeEventListener('change',change)},[]);
- useEffect(()=>{const m=matchMedia('(min-width: 900px)');const f=()=>setDesktop(m.matches);m.addEventListener('change',f);return()=>m.removeEventListener('change',f)},[]);
- useEffect(()=>{localStorage.setItem('mythic.desktopMode',JSON.stringify(desktopMode))},[desktopMode]);
- useEffect(()=>{
-  const ids:Provider[]=['gemini','nvidia','groq'];
-  void Promise.all(ids.map(id=>provider.listAccounts(id).then(list=>[id,list] as const).catch(()=>[id,[] as string[]] as const))).then(pairs=>{
-   const next={gemini:[],nvidia:[],groq:[]} as Record<Provider,string[]>;
-   for(const [id,list] of pairs)next[id]=list;
-   setAccounts(next);
-   setPrefs(p=>{const picked={...p.providerAccounts};for(const id of ids)if(!next[id].includes(picked[id]))picked[id]=next[id][0]??'';const ready=models.filter(item=>next[item.provider].length>0);const chatModel=ready.some(item=>item.id===p.chatModel)?p.chatModel:(ready[0]?.id??p.chatModel);return {...p,providerAccounts:picked,chatModel,chatEffort:ready.some(item=>item.id===p.chatModel)?p.chatEffort:modelById(chatModel).defaultReasoning}});
-  }).catch(error=>{if(provider.native)notify(provider.friendlyError(error))});
- },[]);
- useEffect(()=>{localStorage.setItem('mythic.prefs',JSON.stringify(prefs))},[prefs]);
- useEffect(()=>{const save=()=>{try{localStorage.setItem('mythic.chats',JSON.stringify(chats))}catch{setToast('Local storage is full. Export your chats to keep a copy.')}};const t=setTimeout(save,400);window.addEventListener('pagehide',save);return()=>{clearTimeout(t);window.removeEventListener('pagehide',save)}},[chats]);
- useEffect(()=>{localStorage.setItem('mythic.active',JSON.stringify(active))},[active]);
- useEffect(()=>{try{setDraft(localStorage.getItem('mythic.draft.'+active)||'')}catch{}},[active]);
- useEffect(()=>{try{localStorage.setItem('mythic.draft.'+active,draft)}catch{}},[draft,active]);
- useEffect(()=>{localStorage.setItem('mythic.skills',JSON.stringify(skills))},[skills]);
- useEffect(()=>{try{localStorage.setItem('mythos.artifacts',JSON.stringify(buildArtifacts.filter(item=>ARTIFACT_KINDS.includes(item.kind))))}catch{}},[buildArtifacts]);
- /* Old memory cards become the first AI memory notes, once. */
- useEffect(()=>{
-  if(migratedMemory.current)return;migratedMemory.current=true;
-  if(memory.text.trim())return;
-  const legacy=(()=>{try{const raw=JSON.parse(localStorage.getItem('mythic.memory.cards')||'[]');return Array.isArray(raw)?raw as {title?:string;text?:string}[]:[]}catch{return []}})();
-  if(!legacy.length)return;
-  const text=legacy.map(item=>(item.title?item.title.trim()+': ':'')+String(item.text??'').trim()).filter(Boolean).join('\n').slice(0,MEMORY_LIMIT);
-  setMemory(writeMemoryFile(text));
-  try{localStorage.removeItem('mythic.memory.cards');localStorage.removeItem('mythic.connectors')}catch{}
- },[]);
- useEffect(()=>{folderInput.current?.setAttribute('webkitdirectory','');folderInput.current?.setAttribute('directory','')},[]);
- useEffect(()=>{
-  if(!provider.native)return;
-  let live=true;let signature='';let timer=0;let stopped=false;
-  const check=async()=>{
-   if(stopped)return;
-   try{const next=await provider.skillsSignature();if(!live||next===signature)return;signature=next;await refreshDiskSkills()}catch{}
-  };
-  const loop=async()=>{
-   if(stopped)return;
-   await check();
-   if(!stopped)timer=window.setTimeout(()=>void loop(),6000);
-  };
-  void check();
-  timer=window.setTimeout(()=>void loop(),6000);
-  const onFocus=()=>{void check()};
-  window.addEventListener('focus',onFocus);
-  document.addEventListener('visibilitychange',onFocus);
-  return()=>{stopped=true;live=false;window.clearTimeout(timer);window.removeEventListener('focus',onFocus);document.removeEventListener('visibilitychange',onFocus)}
- },[]);
- useEffect(()=>{const m=matchMedia('(prefers-color-scheme: dark)');const fn=()=>setSystemDark(m.matches);m.addEventListener('change',fn);return()=>m.removeEventListener('change',fn)},[]);
- /* The scale is applied to #root, not to body: a zoomed body left a gap at the
-     bottom of the window when the scale changed. */
- useEffect(()=>{document.documentElement.style.setProperty('--ui-scale',String((prefs.uiScale||100)/100));document.body.style.zoom=''},[prefs.uiScale]);
- useEffect(()=>{document.documentElement.style.colorScheme=tone.toLowerCase();const bg=getComputedStyle(document.querySelector('.app')!).getPropertyValue('--bg').trim();document.querySelector('meta[name=theme-color]')?.setAttribute('content',bg)},[tone,prefs.theme]);
- useEffect(()=>{following.current=true;setShowJump(false);const frame=requestAnimationFrame(()=>{const el=scrollRef.current;if(el)el.scrollTop=el.scrollHeight});return()=>cancelAnimationFrame(frame)},[active,page]);
- useEffect(()=>{if(page==='chat'&&prefs.autoScroll&&following.current){const el=scrollRef.current;if(el)el.scrollTop=el.scrollHeight}},[messages.length,busy,page,active,prefs.autoScroll,messages.at(-1)?.text.length]);
- useEffect(()=>{if(!toast)return;const t=setTimeout(()=>setToast(''),2400);return()=>clearTimeout(t)},[toast]);
- useEffect(()=>{
-  if(!autoRetry||autoRetry.attempts>=3)return;
-  const timer=setTimeout(()=>{
-   const target=chats.find(c=>c.id===autoRetry.chatId)?.messages.find(m=>m.id===autoRetry.msgId);
-   if(target)resume(target);
-   setAutoRetry(prev=>prev?{...prev,attempts:prev.attempts+1}:null);
-  },5000);
-  return()=>clearTimeout(timer);
- },[autoRetry]);
- useEffect(()=>()=>{if(timer.current)clearTimeout(timer.current)},[]);
- useEffect(()=>{const fn=(e:KeyboardEvent)=>{if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){e.preventDefault();setPaletteQuery('');setPaletteOpen(true);return}if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='b'){e.preventDefault();setDesktopNav(v=>!v);return}if(e.key==='Escape'){if(confirmBox){setConfirmBox(null);return}if(paletteOpen){setPaletteOpen(false);return}if(artifact){closeArtifact();return}setSheet(null);setEditor(null);setDrawer(false)}};window.addEventListener('keydown',fn);return()=>window.removeEventListener('keydown',fn)},[artifact,artifactHTML,artifactOriginal,paletteOpen,confirmBox]);
- const overlay=editor||sheet?'dialog':drawer?'drawer':null;
- useEffect(()=>{
-  if(!overlay)return;
-  const panel=document.querySelector<HTMLElement>(`.${overlay}-layer > :last-child`);
-  if(!panel)return;
-  const before=document.activeElement;
-  const controls=()=>Array.from(panel.querySelectorAll<HTMLElement>('button:not(:disabled), input:not(:disabled), textarea:not(:disabled), a[href]')).filter(element=>element.getClientRects().length>0);
-  const frame=requestAnimationFrame(()=>(controls()[0]??panel).focus({preventScroll:true}));
-  const trap=(event:KeyboardEvent)=>{if(event.key!=='Tab')return;const items=controls();const first=items[0],last=items.at(-1);if(!first||!last){event.preventDefault();return}if(!panel.contains(document.activeElement)||document.activeElement===panel||(event.shiftKey?document.activeElement===first:document.activeElement===last)){event.preventDefault();(event.shiftKey?last:first).focus()}};
-  document.addEventListener('keydown',trap);
-  return()=>{cancelAnimationFrame(frame);document.removeEventListener('keydown',trap);if(before instanceof HTMLElement&&before.getClientRects().length)before.focus({preventScroll:true})};
- },[overlay]);
+ useEffect(()=>{const media=matchMedia('(prefers-color-scheme: dark)');const change=()=>setSystemDark(media.matches);media.addEventListener('change',change);return()=>media.removeEventListener('change',change)},[]);
+ useEffect(()=>{document.documentElement.style.setProperty('--ui-scale',String((prefs.uiScale||100)/100))},[prefs.uiScale]);
+ useEffect(()=>{document.documentElement.style.colorScheme=tone.toLowerCase()},[tone,prefs.theme]);
+ useEffect(()=>{if(!toast)return;const timer=setTimeout(()=>setToast(''),2600);return()=>clearTimeout(timer)},[toast]);
 
- const patch=(p:Partial<Prefs>)=>setPrefs(v=>{const next={...v,...p};/* Instructions are clamped on the write path only. A longer legacy value stays visible until the user edits it; it is never cut silently on load. */if(typeof p.instructions==='string')next.instructions=p.instructions.slice(0,INSTRUCTION_LIMIT);return next});
- const saveMemory=(text:string)=>setMemory(writeMemoryFile(text));
- const accountSelected=prefs.providerAccounts[accountProvider]??'';
- const setProviderAccount=(provider:Provider,name:string)=>patch({providerAccounts:{...prefs.providerAccounts,[provider]:name}});
- const setProviderAccounts=(provider:Provider,list:string[])=>setAccounts(old=>({...old,[provider]:list}));
- function notify(t:string){setToast(t)}
- async function testNotify(){try{if(await provider.enableNotifications()){await provider.testNotification();notify('Test notification sent.')}else notify('Notification permission was not granted.')}catch(error){notify(String(error))}}
- function stop(){generation.current++;sendLock.current=false;if(timer.current)clearTimeout(timer.current);timer.current=null;if(request.current){const id=request.current;request.current=null;const target=requestTarget.current;if(target)updateMessage(target.chatId,target.messageId,{text:streamedText.current,receiving:false,interrupted:true,error:'Response interrupted.'});requestTarget.current=null;void provider.cancel(id).catch(()=>{})}setBusy(false)}
- function newChat(){const current=chats.find(c=>c.id===active);if(current&&!current.messages.length){setPage('chat');setDesktopMode('Chat');setDrawer(false);setSheet(null);return current.id}stop();const id=uid();setChats(c=>[{id,title:'New chat',messages:[]},...c]);setActive(id);setPage('chat');setDesktopMode('Chat');setDraft('');setFiles([]);setDrawer(false);setSheet(null);return id}
- function add(id:string,m:Message){setChats(cs=>cs.map(c=>c.id===id?{...c,title:c.messages.length===0&&m.role==='user'?m.text.slice(0,16)||'Attachment':c.title,messages:[...c.messages,m]}:c))}
- function updateMessage(chatId:string,id:string,patchMessage:Partial<Message>){setChats(cs=>cs.map(c=>c.id===chatId?{...c,messages:c.messages.map(m=>m.id===id?{...m,...patchMessage}:m)}:c))}
- async function refreshDiskSkills(){if(!provider.native)return;try{const result=await provider.listDiskSkills();setSkillsPath(result.directory);const next=result.skills.map(x=>({name:x.name,body:x.body,enabled:true}));setDiskSkills(old=>JSON.stringify(old)===JSON.stringify(next)?old:next)}catch(e){notify('Skills folder unavailable: '+String(e))}}
- async function openSkillsFolder(){if(!provider.native){notify('The Skills folder is available in the desktop app.');return}try{await provider.openDiskSkills()}catch(e){notify(String(e))}}
- function historyTurns(history:Message[],windowTokens:number):provider.ChatTurn[]{
-  const turns=history.filter(m=>!m.demo&&(m.text||m.attachmentText||m.images?.length)).map(m=>({role:m.role,content:m.text+(m.attachmentText?'\n\n'+m.attachmentText:''),...(m.images?.length?{images:m.images}:{})} as provider.ChatTurn));
-  const budget=Math.max(4000,windowTokens-prefs.outputLength-2000);
-  let total=0;const kept:provider.ChatTurn[]=[];
-  for(let i=turns.length-1;i>=0;i--){
-   const size=estimateTokens(turns[i].content)+(turns[i].images?.length??0)*900;
-   if(total+size>budget&&kept.length)break;
-   total+=size;kept.unshift(turns[i]);
-  }
-  return kept;
- }
- function findHTML(t:string){const m=t.match(/```(?:html|HTML)\s*\n([\s\S]*?)```/);return m?.[1]||undefined}
- function onScroll(){const el=scrollRef.current;if(!el)return;following.current=el.scrollHeight-el.clientHeight-el.scrollTop<110;setShowJump(!following.current)}
- function jump(){following.current=true;setShowJump(false);const el=scrollRef.current;if(el)el.scrollTo({top:el.scrollHeight,behavior:prefs.motion&&!reduceMotion?'smooth':'instant'})}
-
- async function runResponse(chatId:string,history:Message[],msg:Message,continuing=false){
-  const startedAt=Date.now();const id=uid();request.current=id;requestTarget.current={chatId,messageId:msg.id};sendLock.current=true;setBusy(true);
-  let text=msg.text;streamedText.current=text;let frame=0;
-  updateMessage(chatId,msg.id,{receiving:true,modelLabel:modelName});
-  /* The request never asks for more context than the model supports. */
-  const window=effectiveWindow(prefs.contextWindow,activeModel.context);
-  const windowTokens=window.limit;
-  let workingHistory=history;
-  if(chatTokens(history.map(m=>({text:m.text+(m.attachmentText??'')}))) / windowTokens >= 0.8 && history.length > 6){
-   const compacted=summarizeLocally(history.map(m=>({role:m.role,text:m.text+(m.attachmentText?'\n'+m.attachmentText:'')})),{keepRecent:4,maxChars:5000});
-   const previous=chats.find(c=>c.id===chatId)?.summary;
-   const summary=[previous,compacted.summary].filter(Boolean).join('\n\n').slice(-10000);
-   const keep=history.slice(-compacted.kept.length);
-   setChats(cs=>cs.map(c=>c.id===chatId?{...c,summary,messages:keep}:c));
-   workingHistory=keep;
-   notify(COMPACT_NOTICE(compacted.kept.length,compacted.dropped));
-  }
-  const input=historyTurns(workingHistory,windowTokens);
-  const lastPrompt=history.filter(m=>m.role==='user').at(-1)?.text??'';
-  const skillContext=instructionsFor(lastPrompt,allSkills);
-  if(continuing)input.push({role:'user',content:'Continue the preceding incomplete answer exactly where it ended. Do not repeat the earlier text.'});
-  const onDelta=(delta:string)=>{if(request.current!==id)return;text+=delta;streamedText.current=text;if(!frame)frame=requestAnimationFrame(()=>{frame=0;if(request.current===id)updateMessage(chatId,msg.id,{text,interrupted:false})})};
-  const personalization='Personalization: style='+prefs.personalStyle+', friendliness='+prefs.personalFriendliness+', enthusiasm='+prefs.personalEnthusiasm+', emoji='+prefs.personalEmoji+', visual answers='+prefs.personalVisual+', headings and lists='+prefs.personalHeadings+'.';
-  const firstTurn=history.filter(m=>m.role==='user').length===1;
-  const summaryText=chats.find(c=>c.id===chatId)?.summary??'';
-  const memoryText=prefs.memoryEnabled?memory.text:'';
-  const instructions='You are Mythos. Reply in the user’s language. Follow the user’s saved communication style when relevant. '+personalization+' Use tools only when the request needs them. Do not repeat documentation or memory just because it exists. For HTML artifacts, put complete source in an HTML code fence.'
-   +(firstTurn?' This is the first user message: begin your reply with exactly one line "TITLE: <short title, 3 to 6 words, in the user language>" and then the answer.':'')
-   +(prefs.instructions.trim()?'\nUSER INSTRUCTIONS (always apply):\n'+prefs.instructions.trim().slice(0,INSTRUCTION_LIMIT):'')
-   +(memoryText?'\n'+memoryInstruction(memoryText):'')
-   +'\n'+skillContext
-   +(summaryText?'\n\nCOMPACTED EARLIER CONVERSATION:\n'+summaryText:'');
+ const refresh=async()=>{
+  if(!kiro.kiroNative){setError('');return}
   try{
-   const result=await provider.chat(id,{
-    provider:chatProvider,account:chatAccount,model:prefs.chatModel,effort:prefs.chatEffort,input,
-    systemPrompt:instructions,
-    settings:{temperature:0.75,maxOutputTokens:Math.min(prefs.outputLength,windowTokens),contextWindow:windowTokens,tools:'auto'}
-   });
-   if(request.current!==id)return;
-   if(result.text)onDelta(result.text);
-   const usedTokens=result.usage?.totalTokenCount??estimateTokens(text);
-   /* The title and the memory update come from the same reply, so the first
-      message still costs exactly one request. */
-   let visible=text;let generatedTitle='';
-   if(firstTurn){const parsed=takeTitle(visible);visible=parsed.text;generatedTitle=parsed.title}
-   if(prefs.memoryEnabled){const parsed=extractMemoryUpdate(visible,memory.text);visible=parsed.text;if(parsed.memory)saveMemory(parsed.memory)}
-   if(prefs.soundReply)playSound('response');
-   commitUsage(chatProvider,chatAccount,prefs.chatModel,usedTokens);setUsageTick(value=>value+1);
-   if(request.current===id){const html=findHTML(visible);const durationMs=Math.max(1,Date.now()-startedAt);const tokens=usedTokens;const speed=tokens/(durationMs/1000);updateMessage(chatId,msg.id,{text:visible,artifactHTML:html,artifact:!!html,receiving:false,interrupted:false,error:undefined,usage:{tokens,durationMs,speed}});setChats(cs=>cs.map(c=>c.id===chatId?{...c,title:generatedTitle||(c.title==='New chat'&&visible.trim()?visible.trim().slice(0,40):c.title)}:c))}
-  }catch(e){releaseUsage(chatProvider,chatAccount,prefs.chatModel);if(request.current===id){updateMessage(chatId,msg.id,{text,receiving:false,interrupted:true,error:provider.friendlyError(e)});setAutoRetry(prev=>prev&&prev.msgId===msg.id?prev:{chatId,msgId:msg.id,attempts:0})}}
-  finally{if(frame)cancelAnimationFrame(frame);if(request.current===id){request.current=null;requestTarget.current=null;sendLock.current=false;setBusy(false);setAutoRetry(null)}}
- }
-
- async function send(e?:FormEvent){
-  e?.preventDefault();
-  if(busy||sendLock.current||(!draft.trim()&&!files.length&&!images.length))return;
-  if(/^\/compact\s*$/i.test(draft.trim())){compactChat();setDraft('');return}
-  if(!live){setSheet('account');return}
-  if(images.length&&!activeModel.images){notify('This model does not read images. Choose Gemini or Mistral Large 4.');return}
-  const id=chat?.id??newChat();
-  const ticket=++generation.current;sendLock.current=true;
-  let attachmentText='';const chosen=files.slice();const userText=draft.trim();
+   const found=await kiro.detect();
+   setDetected(found);
+   const current=await kiro.status();
+   if(current.running&&current.info)setConnection(current.info);
+  }catch(e){setError(kiro.friendlyError(e))}
+ };
+ const connect=async(path?:string)=>{
+  setBusy(true);setError('');
+  try{
+   const info=await kiro.connect(path??prefs.kiroPath??undefined);
+   setConnection(info);
+   setDetected(old=>old??{found:true,path:info.path,version:info.version});
+   notify(info.authenticated?'Connected to Kiro CLI '+info.version:'Kiro is connected but needs a sign-in.');
+  }catch(e){setError(kiro.friendlyError(e));setConnection(null)}
+  finally{setBusy(false)}
+ };
+ const disconnect=async()=>{
   setBusy(true);
-  try{
-   if(chosen.length){
-    const {entries,skipped}=await readPicked(chosen);
-    if(ticket!==generation.current)return;
-    if(!entries.length)throw Error('No supported text files in the selection.');
-    let total=0;
-    for(const file of entries){total+=new TextEncoder().encode(file.text).length;if(total>512*1024)throw Error('Attachments exceed 512 KiB of extracted text.');attachmentText+='\n\nFile: '+file.path+'\n'+file.text}
-    if(skipped)notify(`${skipped} unsupported or protected items were skipped.`);
-   }
-  }catch(error){if(ticket===generation.current){sendLock.current=false;setBusy(false);notify(String(error))}return}
-  if(ticket!==generation.current)return;
-  const user:Message={id:uid(),role:'user',text:userText||(images.length?'Describe the attached image.':'Analyze the attached files.'),files:[...chosen.map(f=>f.path),...images.map(item=>item.name)],images:images.map(item=>item.dataUrl),attachmentText};
-  const answer:Message={id:uid(),role:'assistant',text:'',interrupted:false,receiving:true,modelLabel:modelName};
-  following.current=true;add(id,user);add(id,answer);
-  setDraft('');if(textarea.current)textarea.current.style.height='auto';setFiles([]);setImages([]);
-  await runResponse(id,[...messages,user],answer);
- }
- function interrupt(){stop()}
- /* /compact runs here, inside the application. It sends no model request and
-    never shows a model loading state. */
- function compactChat(){
-  if(!chat)return;
-  if(messages.length<=4){notify('Nothing to compact yet. A conversation needs more than four messages.');return}
-  const compacted=summarizeLocally(messages.map(m=>({role:m.role,text:m.text+(m.attachmentText?'\n'+m.attachmentText:'')})),{keepRecent:4,maxChars:5000});
-  const summary=[chat.summary,compacted.summary].filter(Boolean).join('\n\n').slice(-10000);
-  setChats(cs=>cs.map(c=>c.id===chat.id?{...c,summary,messages:messages.slice(-compacted.kept.length)}:c));
-  notify(COMPACT_NOTICE(compacted.kept.length,compacted.dropped));
- }
- function fork(m:Message,edit=false){
-  if(!chat||busy||sendLock.current)return;
-  if(!edit&&!live){setSheet('account');return}
-  const at=messages.findIndex(x=>x.id===m.id);if(at<0)return;
-  const id=uid();const history=messages.slice(0,at);stop();
-  setChats(cs=>[{id,title:chat.title,messages:history},...cs]);
-  setActive(id);setPage('chat');setFiles([]);setDraft('');
-  if(edit){if(m.files?.length)notify('Attach the original files again if needed.');setDraft(m.text);requestAnimationFrame(()=>textarea.current?.focus());return}
-  const answer:Message={id:uid(),role:'assistant',text:'',receiving:true,modelLabel:modelName};
-  add(id,answer);void runResponse(id,history,answer);
- }
- function resume(m:Message){if(!live){setSheet('account');return}if(busy||sendLock.current||!chat)return;const at=messages.findIndex(x=>x.id===m.id);if(at!==messages.length-1)return;updateMessage(chat.id,m.id,{interrupted:false,error:undefined});following.current=true;void runResponse(chat.id,messages.slice(0,at+1),m,true)}
- function openArtifact(m:Message,tab:'Preview'|'Code',sourceId?:string){const html=m.artifactHTML??'';setArtifactHTML(html);setArtifactOriginal(html);setArtifactTarget(sourceId?{chatId:sourceId,messageId:m.id}:chat?{chatId:chat.id,messageId:m.id}:null);setArtifactTab(tab);setArtifact(true)}
- function closeArtifact(){if(artifactHTML!==artifactOriginal){ask('Discard changes?','Your edits to this artifact will be lost.',()=>setArtifact(false),'Discard');return}setArtifact(false)}
- function saveArtifact(){if(artifactTarget){updateMessage(artifactTarget.chatId,artifactTarget.messageId,{artifactHTML});setArtifactOriginal(artifactHTML);notify('Artifact saved')}}
- function openChat(id:string){stop();setActive(id);setPage('chat');setDesktopMode('Chat');setDrawer(false);setDraft('');setFiles([])}
- function deleteChat(id:string){const rest=chats.filter(c=>c.id!==id);if(id===active){stop();if(rest.length)setActive(rest[0].id);else{const fresh={id:uid(),title:'New chat',messages:[]};rest.push(fresh);setActive(fresh.id)}}setChats(rest)}
- function appendFiles(picks:PickedFile[]){const valid=picks.filter(p=>safePath(p.path));setFiles(v=>[...v,...valid].slice(0,250));if(valid.length<picks.length)notify('Protected paths were skipped');setSheet(null)}
- function addImages(list:File[]){
-  const picked=list.filter(item=>/^image\//.test(item.type)&&item.size<=4*1024*1024).slice(0,6);
-  if(picked.length<list.length)notify('Only images under 4 MB were added.');
-  void Promise.all(picked.map(item=>new Promise<{name:string;dataUrl:string}|null>(resolve=>{
-   const reader=new FileReader();
-   reader.onload=()=>resolve({name:item.name||'image',dataUrl:String(reader.result)});
-   reader.onerror=()=>resolve(null);
-   reader.readAsDataURL(item);
-  }))).then(items=>{const valid=items.filter((item):item is {name:string;dataUrl:string}=>!!item);setImages(old=>[...old,...valid].slice(0,6))});
- }
- function pasteImages(event:React.ClipboardEvent){const picked=Array.from(event.clipboardData.files).filter(item=>item.type.startsWith('image/'));if(!picked.length)return;event.preventDefault();addImages(picked)}
- function attach(e:ChangeEvent<HTMLInputElement>){appendFiles(Array.from(e.target.files??[]).map(file=>({file,path:file.webkitRelativePath||file.name})));e.target.value=''}
- async function drop(e:React.DragEvent){e.preventDefault();setDragging(false);dragDepth.current=0;if(busy)return;try{appendFiles(await droppedFiles(e.dataTransfer))}catch(error){notify(String(error))}}
- function download(data:string,file:string,type='text/plain'){const url=URL.createObjectURL(new Blob([data],{type}));const a=document.createElement('a');a.href=url;a.download=file;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}
- async function copy(t:string){try{await navigator.clipboard.writeText(t);notify('Copied')}catch{notify('Clipboard unavailable')}}
- function startSkill(){setEditIndex(null);setDiskSkillEdit(null);setName('');setBody('');setEditor('skill')}
- async function saveEditor(){
-  if(!name.trim())return;
-  if(editor==='skill'&&(!slug(name)||(!diskSkillEdit&&skills.some((s,i)=>i!==editIndex&&slug(s.name)===slug(name))))){notify('Use a unique skill command name.');return}
-  if(editor==='skill'&&diskSkillEdit&&provider.native){
-   try{await provider.updateDiskSkill(diskSkillEdit,body||'---\nname: '+diskSkillEdit+'\n---\n');await refreshDiskSkills();notify('Updated /'+slug(diskSkillEdit))}catch(error){notify(String(error));return}
-  }else if(editor==='skill'&&provider.native&&editIndex===null){
-   try{await provider.createDiskSkill(name.trim(),body||'---\nname: '+name.trim()+'\n---\n');await refreshDiskSkills();notify('Created /'+slug(name)+' in the Skills folder')}catch(error){notify(String(error));return}
-  }else{
-   setSkills(s=>{const next={name:name.trim(),body:body||'---\nname: '+name.trim()+'\n---\n',enabled:editIndex===null?true:s[editIndex]?.enabled!==false};return editIndex===null?[...s,next]:s.map((x,i)=>i===editIndex?next:x)});
-  }
-  setEditor(null);setEditIndex(null);setDiskSkillEdit(null);
- }
- function editDiskSkill(skill:Pick<provider.DiskSkill,'name'|'body'>){setEditIndex(null);setDiskSkillEdit(skill.name);setName(skill.name);setBody(skill.body);setEditor('skill')}
- function removeDiskSkill(skillName:string){ask('Delete /'+slug(skillName)+'?','The Markdown file is removed from the Skills folder.',()=>{void (async()=>{try{await provider.deleteDiskSkill(skillName);await refreshDiskSkills();notify('Deleted /'+slug(skillName))}catch(error){notify(String(error))}})()})}
- function softTransition(run:()=>void){
-  const doc=document as Document&{startViewTransition?:(callback:()=>void)=>{finished?:Promise<void>}};
-  if(!prefs.motion||reduceMotion||document.hidden||!doc.startViewTransition){run();return}
-  try{const transition=doc.startViewTransition(run);void transition?.finished?.catch(()=>{})}catch{run()}
- }
- function nav(p:Page){stop();softTransition(()=>{setPage(p);setDesktopMode('Chat');setDrawer(false);setSheet(null)})}
- function selectDesktopMode(m:'Chat'|'Code'){
-  if(m===desktopMode&&page==='chat')return;
-  stop();setSlide(m==='Code'?'next':'prev');setDesktopMode(m);setPage('chat');setDrawer(false);setSheet(null);
- }
+  try{await kiro.disconnect();setConnection(null);notify('Kiro CLI disconnected.')}catch(e){setError(kiro.friendlyError(e))}
+  finally{setBusy(false)}
+ };
+ const signIn=async()=>{
+  setBusy(true);
+  try{const result=await kiro.login(prefs.kiroPath||undefined);notify(result.next)}catch(e){setError(kiro.friendlyError(e))}
+  finally{setBusy(false)}
+ };
 
- const chatCategories=settingsCategories;
+ useEffect(()=>{void refresh()},[]);
+ useEffect(()=>{
+  if(!kiro.kiroNative)return;
+  let stop:(()=>void)|null=null;
+  void kiro.onStatus(payload=>{
+   if(payload.running===false)setConnection(null);
+  }).then(fn=>{stop=fn});
+  return ()=>{stop?.()};
+ },[]);
 
- const search=settingSearch.trim().toLowerCase();
- const visibleCategories=chatCategories.filter(c=>!search||(c.label+' '+c.terms).toLowerCase().includes(search));
- const cat:SettingsCat|undefined=visibleCategories.some(c=>c.id===settingCat)?settingCat:visibleCategories[0]?.id;
- const filteredChats=chats.filter(c=>c.title.toLowerCase().includes(query.toLowerCase()));
- const sidebarCtx={filteredChats,active,page,desktopMode,query,setQuery,newChat,openChat,setRenameId,setName,setEditor,deleteChat,ask,nav,drawer,setDrawer,desktopNav,setDesktopNav};
- const fileArtifacts=buildArtifacts.filter(item=>ARTIFACT_KINDS.includes(item.kind));
- const artifactRows=[
-  ...chats.flatMap(c=>c.messages.filter(m=>m.artifact).map(m=>({id:'chat:'+m.id,label:m.artifactName??'HTML artifact',detail:c.title+' · index.html',open:()=>openArtifact(m,'Preview',c.id)}))),
-  ...fileArtifacts.map(item=>({id:'file:'+item.id,label:item.name,detail:item.project+' · '+item.kind.toUpperCase()+' · '+formatBytes(item.size)+(item.path?' · '+item.path:''),open:()=>notify(item.path??item.name)}))
- ];
- const skillRows=[
-  ...diskSkills.map(skill=>({name:skill.name,detail:skill.name+'.md',onEdit:()=>editDiskSkill(skill),onDelete:()=>removeDiskSkill(skill.name)})),
-  ...skills.map((skill,index)=>({name:skill.name,detail:'Local draft',enabled:skill.enabled!==false,onToggle:()=>setSkills(v=>v.map((x,j)=>j===index?{...x,enabled:x.enabled===false}:x)),onEdit:()=>{setEditIndex(index);setDiskSkillEdit(null);setName(skill.name);setBody(skill.body);setEditor('skill')},onDelete:()=>ask('Delete /'+slug(skill.name)+'?','This skill is removed from this device.',()=>setSkills(v=>v.filter((_,j)=>j!==index)))}))
- ];
- const chatWindow=effectiveWindow(prefs.contextWindow,activeModel.context);
- const chatUsed=budgetTokens([
-  {text:prefs.instructions},
-  {text:chat?.summary??''},
-  {text:prefs.memoryEnabled?memory.text:''},
-  {text:instructionsFor(draft,allSkills)},
-  {text:messages.map(m=>m.text+(m.attachmentText??'')).join('\n')},
-  {text:'',extraTokens:messages.reduce((total,m)=>total+(m.images?.length??0)*900,0)+1400}
- ]);
- const paletteCommands=[
-  {label:'New chat',detail:'Start a fresh conversation',run:()=>newChat()},
-  {label:'Open Code',detail:'Switch to the coding workspace',run:()=>selectDesktopMode('Code')},
-  {label:'Open settings',detail:'Appearance and preferences',run:()=>nav('settings')}
- ];
- const filteredPalette=paletteCommands.filter(item=>(item.label+' '+item.detail).toLowerCase().includes(paletteQuery.toLowerCase()));
- 
+ const link:KiroLink={connection,detected,busy,error,connect,disconnect,signIn,refresh};
+ const visible=settingsCategories.filter(item=>!search.trim()||(item.label+' '+item.terms).toLowerCase().includes(search.trim().toLowerCase()));
+ const activeCat:SettingsCat|undefined=visible.some(item=>item.id===cat)?cat:visible[0]?.id;
 
+ const key=prefs.motion&&!reduceMotion?'':'';
+ const closeOverlay=()=>{if(page==='settings'&&document.activeElement?.tagName!=='INPUT')setPage('workspace')};
 
-
- function renderSettings(){
-  if(!cat)return <p className="empty-note">No settings match “{settingSearch}”.</p>;
-  return <SettingsView cat={cat} prefs={prefs} patch={patch}
-   accounts={accounts} accountProvider={accountProvider} setAccountProvider={setAccountProvider} accountSelected={accountSelected}
-   setProviderAccount={setProviderAccount} setProviderAccounts={setProviderAccounts}
-   skills={skillRows} builtins={[{name:'plan',what:'Built-in · writes an implementation plan and opens it in the sidebar'},...builtinSkills.map(skill=>({name:slug(skill.name),what:skill.name==='compact'?'Local compaction · no model request':skill.name==='unslop'?'Design audit and polish':'Deep research and review'}))]}
-   skillsPath={skillsPath} onNewSkill={startSkill} onOpenSkillsFolder={()=>void openSkillsFolder()}
-   memory={memory} onClearMemory={()=>{clearMemoryFile();setMemory(readMemoryFile());notify('Memory cleared')}} onSaveMemory={saveMemory}
-   artifacts={artifactRows}
-   onRenameArtifact={(id,label)=>{
-    if(id.startsWith('file:')){
-     const artifact=fileArtifacts.find(item=>'file:'+item.id===id);
-     if(!artifact)return;
-     void provider.renameArtifact(artifact.name,label).then(()=>{setBuildArtifacts(list=>list.map(item=>item.id===artifact.id?{...item,name:label}:item));notify('Artifact renamed')}).catch(error=>notify(provider.friendlyError(error)));
-     return;
-    }
-    const messageId=id.replace('chat:','');
-    setChats(cs=>cs.map(c=>({...c,messages:c.messages.map(m=>m.id===messageId?{...m,artifactName:label}:m)})));
-    notify('Artifact renamed');
-   }}
-   onDeleteArtifact={id=>{
-    if(id.startsWith('file:')){
-     const artifact=fileArtifacts.find(item=>'file:'+id===id);
-     if(!artifact)return;
-     void provider.deleteArtifact(artifact.name).then(()=>{setBuildArtifacts(list=>list.filter(item=>item.id!==artifact.id));notify('Artifact deleted')}).catch(error=>notify(provider.friendlyError(error)));
-     return;
-    }
-    const messageId=id.replace('chat:','');
-    setChats(cs=>cs.map(c=>({...c,messages:c.messages.map(m=>m.id===messageId?{...m,artifact:false,artifactHTML:undefined,artifactName:undefined}:m)})));
-    notify('Artifact removed');
-   }}
-   desktopNav={desktopNav} setDesktopNav={setDesktopNav}
-   onOpenCode={()=>selectDesktopMode('Code')} onTestNotification={()=>void testNotify()} onPreviewSound={kind=>playSound(kind,true)}
-   onExport={()=>download(JSON.stringify({chats,skills,prefs,memory},null,2),'mythos-export.json','application/json')} notify={notify}
-   onOpenProvider={provider=>{setSettingCat('account');if(provider)setAccountProvider(provider)}}/>;
- }
- function renderPage(){
-  if(page==='settings')return <div className="settings">
-   <nav className="settings-nav" aria-label="Settings">
-    <div className="settings-nav-head"><button className="settings-back" onClick={()=>nav('chat')}><ArrowLeft size={15}/><span>Back</span></button></div>
-    <label className="settings-search"><Search size={13}/><input value={settingSearch} onChange={e=>setSettingSearch(e.target.value)} placeholder="Search" aria-label="Search settings"/></label>
-    {visibleCategories.map(item=><button key={item.id} className={cat===item.id?'active':''} onClick={()=>setSettingCat(item.id)}>{item.icon}{item.label}</button>)}
-   </nav>
-   <div className="settings-body"><div className="settings-inner" key={cat}>{renderSettings()}</div></div>
-  </div>;
-  return null;
- }
-
- const showChat=page==='chat'&&desktopMode==='Chat';
- const personalizationText='Style: '+prefs.personalStyle+'; friendliness: '+prefs.personalFriendliness+'; enthusiasm: '+prefs.personalEnthusiasm+'; emoji: '+prefs.personalEmoji+'; visual answers: '+prefs.personalVisual+'; headings and lists: '+prefs.personalHeadings+'.';
-const codeView=<CodeWorkspace modeSwitch={<ModeSwitch mode="Code" onChange={selectDesktopMode} className="code-mode-switch"/>} skillList={allSkills} memoryEnabled={prefs.memoryEnabled} memoryNotes={memory.text} instructions={prefs.instructions} contextWindow={prefs.contextWindow} outputLength={prefs.outputLength} modelId={prefs.chatModel} soundReply={prefs.soundReply} soundPermission={prefs.soundPermission} onOpenSettings={()=>{setPage('settings');setDesktopMode('Chat');setDrawer(false)}} onArtifacts={()=>setBuildArtifacts(load<BuildArtifact[]>('mythos.artifacts',[]))} onMemoryUpdate={text=>saveMemory(text)} personalization={personalizationText}/>;
-
- return <div className={'app '+(prefs.motion&&!reduceMotion?'':'no-motion')+(keyboard?' keyboard-open':'')} data-slide={slide} data-theme={prefs.theme.toLowerCase()} data-tone={tone.toLowerCase()} data-font={prefs.fontFamily.toLowerCase()} style={{'--chat-font':prefs.fontSize+'px'} as React.CSSProperties}>
-  {provider.native&&<TitleBar/>}
+ return <div className={'app '+key+(prefs.motion&&!reduceMotion?'':' no-motion')} data-theme={prefs.theme.toLowerCase()} data-tone={tone.toLowerCase()} data-font={prefs.fontFamily.toLowerCase()} style={{'--chat-font':prefs.fontSize+'px'} as React.CSSProperties}>
+  {kiro.kiroNative&&<TitleBar/>}
   <div className="app-body">
-   {desktop?<>
-    {desktopMode==='Chat'&&page==='chat'&&<Sidebar collapsed={!desktopNav} ctx={sidebarCtx}/>}
-    <main className="main">
-     {showChat?<section className="chat-view">
-      <header className="chat-head">
-       {!desktopNav&&<IconBtn label="Show sidebar" onClick={()=>setDesktopNav(true)}><Menu size={17}/></IconBtn>}
-       <h1>{messages.length?chat?.title:'New chat'}</h1>
-       <ModeSwitch mode={desktopMode} onChange={selectDesktopMode}/>
-       <ContextMeter used={chatUsed} limit={chatWindow.limit} label={meterLabel(chatUsed,chatWindow.limit,prefs.contextWindow,chatWindow.clamped)}/>
-       <div className="chat-head-actions">
-        <IconBtn label="Settings" onClick={()=>nav('settings')}><Settings size={16}/></IconBtn>
-       </div>
-      </header>
-      <main className="thread" ref={scrollRef} onScroll={onScroll}>
-       {!messages.length?<div className="thread-empty"><Mark size={38}/><h2>What should we build?</h2></div>
-       :<div className="thread-inner">
-        {messages.map(m=>m.role==='user'?<article className="msg msg-user" key={m.id} onDoubleClick={event=>{if(window.getSelection()?.toString())return;const t=event.target as HTMLElement;if(t.closest('.msg-body,pre,code,.rich-message,.file-chip'))return;void navigator.clipboard?.writeText(m.text).then(()=>notify('Copied to clipboard')).catch(()=>{})}}>
-         {!!m.files?.length&&<div className="msg-files">{m.files.map((f,i)=><span className="file-chip" key={i}><File size={12}/>{f.split('/').at(-1)}</span>)}</div>}
-         <div>{m.text}</div>
-        </article>:<article className="msg msg-ai" key={m.id} onDoubleClick={event=>{if(window.getSelection()?.toString())return;const t=event.target as HTMLElement;if(t.closest('.msg-body,pre,code,.rich-message,.artifact-card'))return;void navigator.clipboard?.writeText(m.text).then(()=>notify('Copied to clipboard')).catch(()=>{})}}>
-         {m.receiving&&!m.text&&<div className="msg-status"><span className="dots"><i/><i/><i/></span>Thinking</div>}
-         <div className="msg-body"><RichMessage text={m.text} streaming={!!m.receiving}/></div>
-         {m.error&&<p className="msg-error" role="alert">{m.error}</p>}
-         {m.usage&&<div className="msg-meta"><span>{formatTokens(m.usage.tokens)} tokens</span><span>{m.usage.speed.toFixed(1)} tok/s</span><span>{(m.usage.durationMs/1000).toFixed(1)}s</span></div>}
-         {m.artifact&&<div className="artifact-card">
-          <button className="artifact-head" onClick={()=>openArtifact(m,'Preview')}>
-           <span className="file-symbol"><FileCode2 size={18}/></span>
-           <span><strong>HTML artifact</strong><small>index.html</small></span>
-           <Maximize2 size={15}/>
-          </button>
-          <div className="mini-preview"><iframe title="Artifact preview" sandbox="allow-scripts" srcDoc={safeHTML(m.artifactHTML??'')} loading="lazy"/></div>
-          <div className="artifact-actions">
-           <button onClick={()=>openArtifact(m,'Preview')}><PanelTop size={14}/>Preview</button>
-           <button onClick={()=>openArtifact(m,'Code')}><Code2 size={14}/>Code</button>
-           <IconBtn label="Download HTML" onClick={()=>download(m.artifactHTML??'','artifact.html','text/html')}><Download size={14}/></IconBtn>
-          </div>
-         </div>}
-         {m.interrupted&&m.id===messages.at(-1)?.id&&<button className="continue" onClick={()=>resume(m)}><ArrowRight size={15}/>Continue</button>}
-
-        </article>)}
-       </div>}
-      </main>
-      {showJump&&<button className="jump-bottom" onClick={jump} aria-label="Jump to latest message"><ArrowDown size={16}/></button>}
-      <footer className={'composer-wrap'+(dragging?' drop-active':'')} onDragEnter={e=>{if(e.dataTransfer.types.includes('Files')){e.preventDefault();dragDepth.current++;setDragging(true)}}} onDragOver={e=>{if(e.dataTransfer.types.includes('Files'))e.preventDefault()}} onDragLeave={()=>{if(--dragDepth.current<=0){dragDepth.current=0;setDragging(false)}}} onDrop={drop}>
-       <form className="composer" onSubmit={send}>
-        {!!images.length&&<div className="composer-images">{images.map((item,i)=><span className="composer-image" key={i}><img src={item.dataUrl} alt={item.name}/><button type="button" aria-label="Remove image" onClick={()=>setImages(old=>old.filter((_,j)=>j!==i))}><X size={11}/></button></span>)}</div>}
-        {!!files.length&&<div className="composer-attachments">{files.map((f,i)=><span key={i}><File size={12}/>{f.path}<button type="button" aria-label="Remove attachment" onClick={()=>setFiles(old=>old.filter((_,j)=>j!==i))}><X size={12}/></button></span>)}</div>}
-        {focused&&<CommandSuggestions value={draft} caret={caret} onChange={v=>{setDraft(v);setCaret(v.length);requestAnimationFrame(()=>textarea.current?.focus())}} skills={allSkills}/>}
-        <textarea ref={textarea} rows={1} value={draft} onSelect={e=>setCaret(e.currentTarget.selectionStart)} onFocus={()=>setFocused(true)} onBlur={()=>setTimeout(()=>setFocused(false),150)} onChange={e=>{setDraft(e.target.value);setCaret(e.target.selectionStart);e.target.style.height='auto';e.target.style.height=Math.min(e.target.scrollHeight,200)+'px'}} placeholder="Message Mythos" aria-label="Message" onPaste={pasteImages} onKeyDown={e=>{if(e.key!=='Enter'||e.shiftKey||e.nativeEvent.isComposing)return;/* A slash command runs on a plain Enter, including /compact, which is local and sends no request. */const command=/^\/[a-z0-9_-]+$/i.test(draft.trim());if(prefs.enterSend||e.ctrlKey||e.metaKey||command){e.preventDefault();void send()}}}/>
-        <div className="composer-bar">
-         <IconBtn label="Add attachment" onClick={()=>setSheet('attach')}><Plus size={17}/></IconBtn>
-         <IconBtn label="Add images" onClick={()=>imageInput.current?.click()}><ImageIcon size={16}/></IconBtn>
-         <ModelMenu models={chatModels} model={prefs.chatModel} effort={prefs.chatEffort} left={quota.left} account={chatAccount}
-          onModel={id=>patch({chatModel:id,chatEffort:modelById(id).defaultReasoning})}
-          onEffort={chatEffort=>patch({chatEffort})}
-          onAccounts={()=>{setAccountProvider(chatProvider);setSheet('account')}}/>
-         <button type={busy?'button':'submit'} className="composer-send" aria-label={busy?'Stop response':'Send message'} disabled={!busy&&!draft.trim()&&!files.length} onClick={busy?interrupt:undefined}>{busy?<Square size={15} fill="currentColor"/>:<ArrowUp size={17}/>}</button>
-        </div>
-       </form>
-      </footer>
-           </section>:desktopMode==='Code'?codeView:renderPage()}
-    </main>
-   </>:<>
-    {desktopMode==='Chat'&&<header className="mobile-top">
-     <IconBtn label="Open navigation" onClick={()=>setDrawer(true)}><Menu size={19}/></IconBtn>
-     <ModeSwitch mode={desktopMode} onChange={selectDesktopMode}/>
-     <ContextMeter used={chatUsed} limit={chatWindow.limit} label={meterLabel(chatUsed,chatWindow.limit,prefs.contextWindow,chatWindow.clamped)}/>
-    </header>}
-    {desktopMode==='Chat'&&drawer&&<button className="mobile-scrim" aria-label="Close navigation" onClick={()=>setDrawer(false)}/>}
-    {desktopMode==='Chat'&&<Sidebar mobile ctx={sidebarCtx}/>}
-    <main className="main">{showChat?<section className="chat-view">
-      <main className="thread" ref={scrollRef} onScroll={onScroll}>
-       {!messages.length?<div className="thread-empty"><Mark size={38}/><h2>What should we build?</h2></div>
-       :<div className="thread-inner">{messages.map(m=><article className={'msg '+(m.role==='user'?'msg-user':'msg-ai')} key={m.id}>
-        {m.role==='user'?<>{!!m.files?.length&&<div className="msg-files">{m.files.map((f,i)=><span className="file-chip" key={i}><File size={12}/>{f.split('/').at(-1)}</span>)}</div>}<div>{m.text}</div></>
-        :<><div className="msg-body"><RichMessage text={m.text} streaming={!!m.receiving}/></div>{m.error&&<p className="msg-error">{m.error}</p>}{m.interrupted&&m.id===messages.at(-1)?.id&&<button className="continue" onClick={()=>resume(m)}><ArrowRight size={15}/>Continue</button>}</>}
-       </article>)}</div>}
-      </main>
-      <footer className="composer-wrap">
-       <form className="composer" onSubmit={send}>
-        {!!images.length&&<div className="composer-images">{images.map((item,i)=><span className="composer-image" key={i}><img src={item.dataUrl} alt={item.name}/><button type="button" aria-label="Remove image" onClick={()=>setImages(old=>old.filter((_,j)=>j!==i))}><X size={11}/></button></span>)}</div>}
-        {!!files.length&&<div className="composer-attachments">{files.map((f,i)=><span key={i}><File size={12}/>{f.path}<button type="button" aria-label="Remove attachment" onClick={()=>setFiles(old=>old.filter((_,j)=>j!==i))}><X size={12}/></button></span>)}</div>}
-        <textarea rows={1} value={draft} onChange={e=>setDraft(e.target.value)} onPaste={pasteImages} placeholder="Message Mythos" aria-label="Message"/>
-        <div className="composer-bar">
-         <IconBtn label="Add attachment" onClick={()=>setSheet('attach')}><Plus size={17}/></IconBtn>
-         <ModelMenu models={chatModels} model={prefs.chatModel} effort={prefs.chatEffort} left={quota.left} account={chatAccount}
-          onModel={id=>patch({chatModel:id,chatEffort:modelById(id).defaultReasoning})} onEffort={chatEffort=>patch({chatEffort})} onAccounts={()=>{setAccountProvider(chatProvider);setSheet('account')}}/>
-         <button type={busy?'button':'submit'} className="composer-send" aria-label={busy?'Stop response':'Send message'} disabled={!busy&&!draft.trim()} onClick={busy?interrupt:undefined}>{busy?<Square size={15} fill="currentColor"/>:<ArrowUp size={17}/>}</button>
-        </div>
-       </form>
-      </footer>
-    </section>:desktopMode==='Code'?codeView:renderPage()}</main>
-   </>}
+   {page==='workspace'
+    ?<main className="main"><KiroWorkspace prefs={prefs} notify={notify} kiro={link} onOpenSettings={()=>setPage('settings')}/></main>
+    :<div className="settings">
+     <nav className="settings-nav" aria-label="Settings">
+      <div className="settings-nav-head"><button className="settings-back" onClick={()=>setPage('workspace')}><Mark size={20}/><span>Back to tasks</span></button></div>
+      <label className="settings-search"><Search size={13}/><input value={search} onChange={event=>setSearch(event.target.value)} placeholder="Search" aria-label="Search settings"/></label>
+      {visible.map(item=><button key={item.id} className={activeCat===item.id?'active':''} onClick={()=>setCat(item.id)}>{item.icon}{item.label}</button>)}
+     </nav>
+     <div className="settings-body" onKeyDown={event=>{if(event.key==='Escape')setPage('workspace')}}>
+      <div className="settings-inner" key={activeCat}>
+       {activeCat
+        ?<SettingsView cat={activeCat} prefs={prefs} patch={patch=>setPrefs(old=>({...old,...patch}))} kiro={link} notify={notify}/>
+        :<p className="empty-note">No settings match “{search}”.</p>}
+      </div>
+     </div>
+    </div>}
   </div>
-
-  <input ref={fileInput} type="file" multiple hidden onChange={attach}/>
-  <input ref={folderInput} type="file" multiple hidden onChange={attach}/>
-  <input ref={imageInput} type="file" accept="image/*" multiple hidden onChange={e=>{addImages(Array.from(e.target.files??[]));e.target.value=''}}/>
-
-  {sheet==='attach'&&<div className="dialog-layer"><button className="confirm-scrim" aria-label="Cancel" onClick={()=>setSheet(null)}/><section className="dialog" role="dialog" aria-modal="true" aria-label="Add to message">
-   <h2>Add to message</h2>
-   <button className="list-row" onClick={()=>fileInput.current?.click()}><Paperclip size={17}/><span><strong>Files and ZIP archives</strong><small>Text is extracted locally</small></span><ChevronRight size={15}/></button>
-   <button className="list-row" onClick={()=>imageInput.current?.click()}><ImageIcon size={17}/><span><strong>Images</strong><small>Sent to the model with the message</small></span><ChevronRight size={15}/></button>
-   <button className="list-row" onClick={()=>folderInput.current?.click()}><Folder size={17}/><span><strong>Folder</strong><small>Relative paths are kept</small></span><ChevronRight size={15}/></button>
-   <div className="dialog-actions"><button className="btn" onClick={()=>setSheet(null)}>Cancel</button></div>
-  </section></div>}
-
-  {sheet==='account'&&<div className="dialog-layer"><button className="confirm-scrim" aria-label="Close" onClick={()=>setSheet(null)}/><section className="dialog" role="dialog" aria-modal="true" aria-label="Account">
-   <AccountPanel providerId={accountProvider} accounts={accounts[accountProvider]} selected={accountSelected}
-    model={modelsOf(accountProvider)[0]?.id??prefs.chatModel} onProvider={setAccountProvider}
-    onSelect={name=>setProviderAccount(accountProvider,name)} onAccountsChange={list=>setProviderAccounts(accountProvider,list)}/>
-   <div className="dialog-actions"><button className="btn" onClick={()=>setSheet(null)}>Close</button></div>
-  </section></div>}
-
-  {editor&&<div className="dialog-layer"><button className="confirm-scrim" aria-label="Cancel" onClick={()=>setEditor(null)}/><section className="dialog" role="dialog" aria-modal="true">
-   <h2>{editor==='rename'?'Rename chat':diskSkillEdit?'Edit /'+slug(diskSkillEdit):'New skill'}</h2>
-   <label className="field">{editor==='rename'?'Title':'Name'}
-    <input value={name} disabled={!!diskSkillEdit&&editor==='skill'} onChange={e=>setName(e.target.value)} placeholder={editor==='rename'?'Chat title':'code-review'}/>
-   </label>
-   {editor==='skill'&&<label className="field">Instructions<textarea rows={8} value={body} onChange={e=>setBody(e.target.value)} placeholder="Describe how this skill should work"/></label>}
-   <div className="dialog-actions">
-    <button className="btn" onClick={()=>setEditor(null)}>Cancel</button>
-    <button className="btn primary" disabled={!name.trim()} onClick={()=>{
-     if(editor==='rename'){setChats(cs=>cs.map(c=>c.id===renameId?{...c,title:name.trim().slice(0,90)}:c));setEditor(null);return}
-     void saveEditor();
-    }}>Save</button>
-   </div>
-  </section></div>}
-
-  {paletteOpen&&<div className="command-palette-layer">
-   <button className="command-palette-scrim" aria-label="Close command palette" onClick={()=>setPaletteOpen(false)}/>
-   <section className="command-palette" role="dialog" aria-modal="true" aria-label="Command palette">
-    <div className="command-palette-search"><Search size={16}/><input autoFocus value={paletteQuery} onChange={e=>setPaletteQuery(e.target.value)} placeholder="Search commands"/><kbd>ESC</kbd></div>
-    <div className="command-palette-list">{filteredPalette.map(item=><button key={item.label} onClick={()=>{item.run();setPaletteOpen(false)}}><span><strong>{item.label}</strong><small>{item.detail}</small></span><ChevronRight size={15}/></button>)}</div>
-   </section>
-  </div>}
-
-  {artifact&&<section className="artifact-full">
-   <header className="chat-head">
-    <IconBtn label="Close artifact" onClick={closeArtifact}><ArrowLeft size={18}/></IconBtn>
-    <h1>HTML artifact</h1>
-    <IconBtn label="Download HTML" onClick={()=>download(artifactHTML,'artifact.html','text/html')}><Download size={18}/></IconBtn>
-   </header>
-   <div className="seg" style={{margin:'0 12px 10px'}}>{(['Preview','Code'] as const).map(t=><button key={t} className={artifactTab===t?'picked':''} onClick={()=>setArtifactTab(t)}>{t}</button>)}</div>
-   {artifactTab==='Preview'?<iframe title="Full artifact preview" sandbox="allow-scripts" srcDoc={safeHTML(artifactHTML)}/>:<div className="source">
-    <div className="artifact-edit-actions">
-     <button onClick={()=>copy(artifactHTML)}><Copy size={15}/>Copy HTML</button>
-     <button disabled={artifactHTML===artifactOriginal} onClick={saveArtifact}><Check size={15}/>Save changes</button>
-    </div>
-    <textarea className="artifact-editor" aria-label="Edit HTML source" spellCheck={false} value={artifactHTML} onChange={e=>setArtifactHTML(e.target.value)}/>
-    <button onClick={()=>{try{makeZip([{path:'index.html',text:artifactHTML,original:artifactHTML}],'mythos-artifact')}catch(error){notify(String(error))}}}><Download size={15}/>Export ZIP</button>
-   </div>}
-  </section>}
-
-  {confirmBox&&<div className="confirm-layer">
-   <button className="confirm-scrim" aria-label="Cancel" onClick={()=>setConfirmBox(null)}/>
-   <section className="confirm-card" role="dialog" aria-modal="true" aria-labelledby="confirm-title">
-    <h2 id="confirm-title">{confirmBox.title}</h2>
-    <p>{confirmBox.body}</p>
-    <div className="confirm-actions">
-     <button className="confirm-cancel" onClick={()=>setConfirmBox(null)}>Cancel</button>
-     <button className="confirm-danger" onClick={()=>{const run=confirmBox.action;setConfirmBox(null);run()}}>{confirmBox.confirmLabel}</button>
-    </div>
-   </section>
-  </div>}
-
-  {toast&&<div className="toast" role="status">{toast}</div>}
+  {!!toast&&<div className="toast" role="status">{toast}</div>}
+  <button className="sr-only" aria-hidden="true" tabIndex={-1} onClick={closeOverlay}><SettingsIcon size={1}/></button>
  </div>;
 }
-export default App;
