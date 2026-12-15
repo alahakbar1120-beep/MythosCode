@@ -6,3 +6,10 @@ dist/
 *.apk
 *.exe
 *.log
+release/
+src-tauri/target/
+src-tauri/gen/
+src-tauri/icons/
+src-tauri/vault-dev.key
+vault-dev.key
+.DS_Store
