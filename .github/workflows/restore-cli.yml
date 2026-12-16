@@ -20,26 +20,7 @@ jobs:
           url = "https://raw.githubusercontent.com/alahakbar1120-beep/MythosCode/168e6bfe10b722cf1306fe888ca99a0afc2a291e/src-tauri/src/cli.rs"
           text = urllib.request.urlopen(url).read().decode("utf-8")
           old = '''    let plan = PLAN.captures(&clean).map(|c| c[1].trim().trim_matches('|').trim().to_string()).filter(|p| !p.is_empty() && p.len() < 40);'''
-          new = '''    let plan = PLAN
-        .captures(&clean)
-        .map(|c| c[1].trim().trim_matches('|').trim().to_string())
-        .or_else(|| {
-            clean.lines().next().and_then(|header| {
-                header
-                    .split('|')
-                    .map(str::trim)
-                    .find(|part| {
-                        let lower = part.to_lowercase();
-                        !part.is_empty()
-                            && part.len() < 40
-                            && !lower.starts_with("estimated")
-                            && !lower.starts_with("resets")
-                            && !part.contains('%')
-                    })
-                    .map(str::to_string)
-            })
-        })
-        .filter(|p| !p.is_empty() && p.len() < 40);'''
+          new = '''    let plan = PLAN.captures(&clean).map(|c| c[1].trim().trim_matches('|').trim().to_string()).or_else(|| clean.lines().next().and_then(|h| h.split('|').map(str::trim).find(|p| { let l = p.to_lowercase(); !p.is_empty() && p.len() < 40 && !l.starts_with("estimated") && !l.starts_with("resets") && !p.contains('%') }).map(str::to_string))).filter(|p| !p.is_empty() && p.len() < 40);'''
           assert text.count(old) == 1
           text = text.replace(old, new)
           open("src-tauri/src/cli.rs", "w", encoding="utf-8").write(text)
