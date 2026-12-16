@@ -11,7 +11,6 @@ on:
       - "src-tauri/**"
       - "assets/**"
       - "package.json"
-      - "package-lock.json"
       - "index.html"
       - "vite.config.ts"
       - "tsconfig.json"
@@ -38,7 +37,6 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: "22"
-          cache: npm
 
       - name: Setup Rust stable (MSVC)
         uses: dtolnay/rust-toolchain@stable
