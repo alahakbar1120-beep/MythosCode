@@ -805,10 +805,12 @@ mod tests {
     #[test]
     fn picks_by_priority_and_skips_excluded_accounts() {
         let mut store = Store::default();
-        store.accounts.push(account("b", "kiro", 2, "active", "m1"));
-        store.accounts.push(account("a", "kiro", 1, "cooldown", "m1"));
-        store.accounts.push(account("c", "antigravity", 1, "active", "m1"));
         let now = cli::now_ms();
+        let mut cooling = account("a", "kiro", 1, "cooldown", "m1");
+        cooling.cooldown_until = Some(now + 60_000);
+        store.accounts.push(account("b", "kiro", 2, "active", "m1"));
+        store.accounts.push(cooling);
+        store.accounts.push(account("c", "antigravity", 1, "active", "m1"));
         let picked = pick_candidate(&mut store, "kiro", "m1", None, &[], now).unwrap();
         assert_eq!(picked.id, "b");
         let picked = pick_candidate(&mut store, "antigravity", "m1", None, &[], now).unwrap();
