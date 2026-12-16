@@ -1,0 +1,27 @@
+name: Cleanup old v1.1.0 release
+
+on:
+  push:
+    paths:
+      - ".github/workflows/cleanup-old-release.yml"
+
+permissions:
+  contents: write
+
+jobs:
+  cleanup:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - name: Restore old v1.1.0 release assets
+        run: |
+          gh release delete-asset v1.1.0 Mythos-Pool-1.1.0-Setup.exe --repo "${{ github.repository }}" --yes || true
+          gh release delete-asset v1.1.0 Mythos-Pool-1.1.0.exe --repo "${{ github.repository }}" --yes || true
+          gh release delete-asset v1.1.0 SHA256SUMS.txt --repo "${{ github.repository }}" --yes || true
+          cat > SHA256SUMS.txt <<'EOF'
+          90be354ba49ef34ea40d9d224ae4dcb1f4c189540a14c3ce2036e0806dc97234  Mythos-Code-1.1.0-Setup.exe
+          b927d751c7eda4452f47b97079677770e5c651f6be5f2cf0d45b82a8007b4263  Mythos-Code-1.1.0.exe
+          EOF
+          gh release upload v1.1.0 SHA256SUMS.txt --repo "${{ github.repository }}"
+          gh release view v1.1.0 --repo "${{ github.repository }}" --json name,assets
