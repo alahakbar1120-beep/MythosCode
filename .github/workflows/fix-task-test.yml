@@ -1,0 +1,32 @@
+name: Fix task test
+
+on:
+  push:
+    paths:
+      - ".github/workflows/fix-task-test.yml"
+
+permissions:
+  contents: write
+
+jobs:
+  fix:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fix test setup
+        run: |
+          python3 - <<'PY'
+          import urllib.request
+          url = "https://raw.githubusercontent.com/alahakbar1120-beep/MythosCode/account-pool-v1/src-tauri/src/tasks.rs"
+          text = urllib.request.urlopen(url).read().decode("utf-8")
+          old = '''        let mut store = Store::default();\n        store.accounts.push(account("b", "kiro", 2, "active", "m1"));\n        store.accounts.push(account("a", "kiro", 1, "cooldown", "m1"));\n        store.accounts.push(account("c", "antigravity", 1, "active", "m1"));\n        let now = cli::now_ms();'''
+          new = '''        let mut store = Store::default();\n        let now = cli::now_ms();\n        let mut cooling = account("a", "kiro", 1, "cooldown", "m1");\n        cooling.cooldown_until = Some(now + 60_000);\n        store.accounts.push(account("b", "kiro", 2, "active", "m1"));\n        store.accounts.push(cooling);\n        store.accounts.push(account("c", "antigravity", 1, "active", "m1"));'''
+          assert text.count(old) == 1
+          text = text.replace(old, new)
+          open("src-tauri/src/tasks.rs", "w", encoding="utf-8").write(text)
+          PY
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add src-tauri/src/tasks.rs
+          git commit -m "Fix cooldown account setup in task picking test"
+          git push
