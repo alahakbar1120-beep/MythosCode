@@ -32,7 +32,7 @@
 
 ## Установка и первый запуск
 
-1. Скачайте `Mythos-Pool-1.1.0-Setup.exe` со страницы [Releases](../../releases/tag/v1.1.0) и установите. Портативный вариант — `Mythos-Pool-1.1.0.exe`.
+1. Скачайте `Mythos-Pool-1.1.0-Setup.exe` со страницы [Releases](../../releases/tag/pool-v1.1.0) и установите. Портативный вариант — `Mythos-Pool-1.1.0.exe`.
 2. Установите CLI провайдеров и перезапустите Mythos Pool:
    - Antigravity CLI (`agy` 1.5.22+): <https://antigravity.google/download/>
    - Kiro CLI 3.x (`kiro-cli`): <https://kiro.dev/docs/cli/setup/> (проверка: `kiro-cli --version`)
@@ -88,7 +88,7 @@ npm run tauri -- build --bundles nsis
 - `src-tauri\target\release\mythos-pool.exe`
 - `src-tauri\target\release\bundle\nsis\Mythos Pool_1.1.0_x64-setup.exe`
 
-Автоматическая сборка для Windows и публикация релиза `v1.1.0` выполняются workflow [`.github/workflows/account-pool-release.yml`](.github/workflows/account-pool-release.yml) на `windows-latest`: тесты, сборка, генерация иконок, NSIS-установщик, артефакт и ассеты релиза `Mythos-Pool-1.1.0.exe`, `Mythos-Pool-1.1.0-Setup.exe`, `SHA256SUMS.txt`. Запуск — вручную через `workflow_dispatch` или пушем в ветку `account-pool-v1`.
+Автоматическая сборка для Windows и публикация релиза `pool-v1.1.0` выполняются workflow [`.github/workflows/account-pool-release.yml`](.github/workflows/account-pool-release.yml) на `windows-latest`: тесты, сборка, генерация иконок, NSIS-установщик, артефакт и ассеты релиза `Mythos-Pool-1.1.0.exe`, `Mythos-Pool-1.1.0-Setup.exe`, `SHA256SUMS.txt`. Запуск — вручную через `workflow_dispatch` или пушем в ветку `account-pool-v1`.
 
 ## Структура
 
