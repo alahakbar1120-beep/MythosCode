@@ -1,85 +1,111 @@
-# MythicAI
+# Mythos Pool 1.1.0
 
-Mobile-first AI workspace for Android and Windows. Private project.
+Локальное Windows-приложение для пула реальных аккаунтов **Google Antigravity** (`agy`) и **Kiro** (`kiro-cli`). Оно хранит входы, которые владелец выполнил сам через официальные CLI, запускает задачи в выбранной папке проекта и автоматически передаёт задачу следующему аккаунту того же провайдера, если у текущего закончился лимит или сломался вход.
 
-## Stage 6 / 6 — Technical preview
+Оболочка и темы перенесены из Mythos Code. Старая логика Google AI Studio, Gemini и чата удалена.
 
-MythicAI uses React, TypeScript, Vite and Tauri 2. Chat supports streamed answers, conversation branches and HTML artifacts.
+## Возможности
 
-### Choose a chat provider
+- **Аккаунты.** Список по провайдерам, приоритет, статус, почта, остаток лимита, модели, последнее использование. Действия: добавить, обновить один или все, поднять/опустить приоритет, пауза, «Войти заново», удалить.
+- **Мастер добавления.** Владелец пишет имя (я, мама, папа, бабушка…), выбирает провайдера и проходит официальный вход в браузере. Пароль и коды приложение не видит.
+- **Задача.** Папка проекта, провайдер, модель из пула, аккаунт (авто по приоритету или закреплённый), режим инструментов CLI, история задач, потоковый ответ, действия инструментов, журнал прерванных попыток, кнопка «Повторить» на паузе.
+- **Автопереключение.** Только для ошибок лимита/квоты и входа. Тот же провайдер, та же модель. Каждый аккаунт пробуется один раз за запрос, максимум 12 попыток.
+- **Перенос контекста.** Журнал диалога, действия прерванных попыток, частичный ответ, `git status --short`, `git diff --stat`, `git diff --cached --stat` и инструкция продолжить с проверки реального состояния файлов. Новая сессия CLI всегда стартует с нуля; закрытые рассуждения модели и внешние действия, не отражённые в файлах, не переносятся.
+- **Пауза без переключения.** Обычная ошибка (нет файла, синтаксис, сбой инструмента) помечает аккаунт как ошибочный и останавливает задачу. Закреплённый аккаунт отключает автопереключение.
+- **Оформление.** Темы Mythos, Claude, ChatGPT; тёмная, светлая или системная схема; уменьшение анимации; пути к CLI.
 
-- **ChatGPT.** In the native app, choose **Continue with ChatGPT** and finish signing in with OpenAI in your browser. The app reports browser, verification and model-loading stages. You can cancel sign-in. If the browser does not return in three minutes, close that tab before retrying. A verified identity can be signed in without model access. Cloud responses require explicit ChatGPT plan-usage permission. Supported open-source and locally run integrations may be eligible on Free; account eligibility and usage limits still apply. The app keeps credentials in memory for the current session.
+## Чего приложение не делает
 
-The web preview is an interface preview only. Use the Windows or Android build for ChatGPT authorization. See [Sign in with ChatGPT](https://developers.openai.com/siwc/quickstart).
+- Не регистрирует аккаунты автоматически, не обходит капчу, не генерирует личности и не подделывает отпечатки браузера.
+- Не использует HTTP-прокси, не подменяет ответы провайдеров, не управляет IDE и не перехватывает токены из браузера.
+- Не требует собственного OAuth-клиента Google Cloud.
+- Не отправляет входы на сторонние серверы: токены получает и использует только официальный CLI провайдера на этом компьютере.
 
-### Windows Code mode
-- Native selection of one project directory.
-- List, read, create and replace bounded UTF-8 project files, including nested folders.
-- Always ask: approve each file operation.
-- Ask for important actions: reads are automatic, writes require confirmation.
-- Full workspace access: automatic project file reads and writes, not unrestricted machine access.
-- Builds and dependency installation require separate native approval in all modes. Supported recipes include npm, Cargo, Gradle APK/JAR and Tauri builds, when the project and installed toolchain support them.
-- Approved build scripts run as the current OS user, outside a true OS sandbox. Only run trusted projects. No administrator escalation or unrestricted model-generated shell commands. Stop prevents further agent rounds but an already-approved build may finish.
-- Agent is limited to 12 model/tool rounds per task. Native activity log reflects requests and real tool results. Text files sent to the model may leave the device. Common secret paths and symbolic links are blocked, but review sensitive source files before approving reads.
+## Как хранятся данные
 
-### Stage 4
-- Import individual text files, folders or ZIP archives into chat. ChatGPT receives extracted text up to 512 KiB per message. Local chat has a smaller context window and keeps the text on the device.
-- Code workspace: drag/drop and import supported text into a local copy or as drafts in a native project. Existing paths are preserved, no disk writes on drop. Export loaded files to ZIP. Local draft rename and removal do not alter original files.
-- ZIP limits: 8 MiB compressed and accepted uncompressed content, 512 KiB per file, 250 files; protected paths and common secrets are skipped. Binary assets and empty folders are not preserved.
-- Editable HTML artifact source with preview and ZIP export. Conversation settings, custom instructions, skill editing/activation, chat/project renaming.
-- Build recipe selector, scoped permissions unchanged. Native build and OAuth remain unverified.
+- Папка данных: `%APPDATA%\ai.mythos.pool` (Windows). В ней `vault.bin`, резервная копия `vault.bak`, журналы входов и временные профили запусков.
+- Всё хранилище (`accounts`, `secrets`, `tasks`, `settings`) шифруется целиком AES-256-GCM со случайным nonce на каждое сохранение.
+- Ключ шифрования создаётся один раз и лежит в Windows Credential Manager в записи `mythos.account.pool / vault-key-v1`. Без этого ключа файл хранилища не расшифровать.
+- Вне Windows для разработки используется файл `vault-dev.key`; Windows-сборка эту ветку никогда не выполняет.
+- Вход Kiro хранится как архив файлов профиля CLI (без runtime, сессий, журналов и кешей). На время входа или задачи профиль распаковывается во временную папку `runs\kiro-*`, после чего удаляется.
+- Вход Antigravity хранится как исходный JSON в зашифрованном хранилище. На время операции он записывается в системный слот Windows Credential Manager `gemini:antigravity`, а прежний слот возвращается на место после захвата нового входа и после каждой операции.
 
-### Stage 5
-- Render Markdown, GFM tables, math and fenced code in chat and agent responses; copy and download code snippets. Raw HTML and automatic external images are not rendered as messages.
-- Chat branching for editing a prompt or regenerating an answer without deleting the existing conversation. Reattach original files if needed when editing a prompt.
-- Preserve streamed text when stopping, recover interrupted responses after restart, and avoid forced scrolling when the user reads earlier messages.
-- Save edited HTML artifacts locally, and confirm before discarding unsaved edits.
-- Refined theme typography and controls, live agent action labels based on tool events, and Ctrl+S in the editor.
-- Native build/OAuth/device verification is still pending; these are UI and frontend refinements.
+## Установка и первый запуск
 
-### Stage 5.1 — reference design and phone-to-PC Work
-- Mobile Claude and ChatGPT-inspired layouts use the provided screenshot palettes, a centered greeting, compact/expanded composer, bottom navigation hidden during typing, activity summary, model/reasoning picker and grouped searchable settings. English only.
-- Work link is an experimental WebRTC data channel with manually exchanged offer/answer codes. No signaling server or TURN relay is configured. Pair privately with a trusted device; pairing shares recent Code sessions, notes and skills, but not normal Chat history or credentials.
-- Phone can view recent Code turns and send a task request to the PC. Each remote task must be approved on the PC and stays within its selected project and existing file/build permission rules. No unattended remote shell, screen control or administrator access. Disconnect stops new remote requests; an already approved task may continue on the PC.
-- Code conversations and user-authored per-session memory persist separately from normal Chat and its own memory. Recent history is bounded; older sessions and long answers may be omitted or truncated in phone snapshots.
-- Shared skills are manually synchronized with review. On Windows, choose a native project in Code, then use Skills > Save to PC project to write actual .mythic/skills/<name>/SKILL.md files. Imported instructions are disabled until reviewed. Skills and project copies are not automatically deleted or reconciled.
-- WebRTC pairing, native disk operations, physical device UX, authentication and native builds are not yet validated end-to-end. This is an additional design/integration iteration before Stage 6, not the final release.
+1. Скачайте `Mythos-Pool-1.1.0-Setup.exe` со страницы [Releases](../../releases/tag/v1.1.0) и установите. Портативный вариант — `Mythos-Pool-1.1.0.exe`.
+2. Установите CLI провайдеров и перезапустите Mythos Pool:
+   - Antigravity CLI (`agy` 1.5.22+): <https://antigravity.google/download/>
+   - Kiro CLI 3.x (`kiro-cli`): <https://kiro.dev/docs/cli/setup/> (проверка: `kiro-cli --version`)
+3. Откройте «Аккаунты». Карточки CLI вверху показывают, найдены ли программы. Если они установлены не в PATH, укажите полный путь к `.exe` в «Настройках».
+4. Нажмите «Добавить аккаунт», выберите владельца и провайдера, войдите в открывшемся окне/браузере сами.
+5. Повторите для остальных аккаунтов. Приоритет меняется стрелками вверх/вниз в карточке аккаунта.
+6. Откройте «Задача», выберите папку проекта, модель и нажмите «Запустить задачу».
 
-### Stage 6
-- Type /name to invoke an enabled shared skill; suggestions appear in Chat, Code and paired Work. Only explicitly invoked skills are sent. The actual SKILL.md project import/export remains available.
-- Type @name to include an enabled read-only source. Connectors currently support local text document collections and public GitHub README files. Sharing requires explicit confirmation. Hosted ChatGPT connectors and private-service OAuth are not implemented.
-- Memory vault: editable, pausable and removable user-authored cards separated into Chat and Code scopes. Code retains per-session notes. No automatic memory extraction or ChatGPT account-memory access.
-- In-memory OAuth renewal, response size bounds and improved cancellation. The issued ChatGPT client registration is saved locally and reused across launches; access and refresh tokens remain in memory only. Direct plan access remains restricted to eligible accounts; no Codex or unofficial endpoints.
-- Native builds run in GitHub Actions; Windows EXE is unsigned, Android ARM64 debug APK is a test package. Successful compilation does not prove sign-in or pairing on real devices.
-- Native build status and physical-device validation should be checked before treating 0.6.0 as a release.
+Приложение запускается и без аккаунтов: показываются подсказки, что установить и как добавить первый вход.
 
-### Run
-Web UI preview:
-```sh
-npm install
-npm run dev
+## Как идут задачи
+
+### Kiro
+
+Команда: `kiro-cli chat --v3 --no-interactive --model <model> --output-format stream-json --trust-workspace [--trust-all-tools]`. Запрос передаётся через stdin. Каждый аккаунт получает свой временный профиль через `KIRO_HOME`, `LOCALAPPDATA`, `APPDATA`, `XDG_*` и общий `KIRO_RUNTIME_DIR`. Поток разбирается по событиям `sessionUpdate` (`agent_message_chunk`, `tool_call`, `tool_call_update`), `runFinished`, `runError`. Модели загружаются командой `kiro-cli chat --list-models --format json`, остаток лимита — разбором текста `kiro-cli chat --v2 --no-interactive /usage` (лучшее усилие; если CLI не отдал данные, показывается «нет данных»).
+
+### Antigravity
+
+Команда: `agy --input-format stream-json --output-format stream-json --model <model> [--dangerously-skip-permissions | --mode default]`. Запрос — JSON-событие пользователя в stdin. Поток разбирается по `init`, `step_update` (`agent_response.text_delta`, `tool` в состоянии `DONE`), `result`. Модели — `agy models --output-format json`, остаток лимита — `agy usage --json` (запасной вариант `-p /usage --output-format json`).
+
+### Переключение
+
+- `rate_limit` (429, throttling): пауза 2 минуты, если CLI не сообщил срок сброса.
+- `quota`: пауза до ближайшего известного срока сброса исчерпанного окна; если срок неизвестен — 30 минут.
+- `auth`: статус «Нужен вход» до повторного входа через «Войти заново».
+- `other`: аккаунт помечается «Ошибка», задача встаёт на паузу, переключения нет.
+
+Перед следующей попыткой задача получает пакет передачи: цель, последние реплики, прерванные попытки с действиями и частичным ответом, сводку Git и текущий запрос. Пользовательский запрос на первой попытке уходит без обёртки.
+
+## Ограничения и риски
+
+- **Antigravity — бета.** Официального API для смены аккаунта у `agy` нет, поэтому используется общий слот `gemini:antigravity` в Windows Credential Manager. Задачи Antigravity выполняются строго по очереди. Открытый Antigravity App/IDE может увидеть переключённый аккаунт. Обновление `agy` может изменить формат входа или вывода.
+- **Kiro `/usage`.** Текстовый вывод зависит от версии CLI; при смене формата остаток лимита может не отображаться, но переключение по ошибке лимита продолжит работать.
+- **Повторные внешние действия.** Если прерванная попытка успела отправить письмо, сделать деплой или вызвать внешний API, новый аккаунт узнает об этом только из списка действий инструментов. Проверяйте такие действия перед повтором.
+- **Один запуск за раз.** Приложение выполняет одну задачу одновременно; остальные аккаунты ждут.
+- **Проверка на реальных аккаунтах.** В среде сборки нет Windows, `agy` и `kiro-cli`, поэтому входы, DPAPI/Credential Manager, лимиты и переключение должен проверить владелец на своём компьютере.
+
+## Сборка из исходников
+
+Требования: Windows 10/11 x64, Node.js 22+, Rust stable (MSVC), Visual Studio Build Tools с C++ и Windows SDK, WebView2 Runtime (обычно уже установлен).
+
+```powershell
+npm ci
+npm test
 npm run build
+npx tauri icon assets/icon.svg
+cargo test --manifest-path src-tauri/Cargo.toml --lib
+npm run tauri -- build --bundles nsis
 ```
 
-Native Windows development (requires Rust and Tauri system prerequisites):
-```sh
-npm install
-npm run tauri -- icon assets/icon.svg
-npm run tauri -- dev
-```
+Готовые файлы:
 
-Manual Windows build is configured in GitHub Actions as **Windows native build**. It produces an unsigned executable when the workflow succeeds. Android native packaging and Android-specific file access are still pending. Text and ZIP attachments are supported locally; image generation remains unavailable. Native folder drop and mobile export must still be verified. Builds and OAuth must be tested before describing the app as production-ready.
+- `src-tauri\target\release\mythos-pool.exe`
+- `src-tauri\target\release\bundle\nsis\Mythos Pool_1.1.0_x64-setup.exe`
 
-## Roadmap
-1. Mobile design and interactions.
-2. Windows design and Chat / Code workspace.
-3. Native provider and bounded tool integration prototype.
-4. Functional refinements, file/folder management, settings.
-5. Visual and functional polish across platforms.
-6. Agent hardening, technical fixes, native build validation.
+Автоматическая сборка для Windows и публикация релиза `v1.1.0` выполняются workflow [`.github/workflows/account-pool-release.yml`](.github/workflows/account-pool-release.yml) на `windows-latest`: тесты, сборка, генерация иконок, NSIS-установщик, артефакт и ассеты релиза `Mythos-Pool-1.1.0.exe`, `Mythos-Pool-1.1.0-Setup.exe`, `SHA256SUMS.txt`. Запуск — вручную через `workflow_dispatch` или пушем в ветку `account-pool-v1`.
 
-Official references: https://developers.openai.com/siwc/token-sharing-open-source and https://v2.tauri.app/
+## Структура
 
+- `src/` — React 19 + TypeScript: `App.tsx`, `AccountsPage.tsx`, `AddAccountWizard.tsx`, `TaskPage.tsx`, `SettingsPage.tsx`, `pool.ts`, `api.ts`, `pool.css`.
+- `src-tauri/src/model.rs` — модель хранилища и задач.
+- `src-tauri/src/vault.rs` — AES-256-GCM и ключ в Credential Manager.
+- `src-tauri/src/cli.rs` — адаптеры `agy` и `kiro-cli`: вход, модели, квоты, потоковый запуск, слот Antigravity.
+- `src-tauri/src/accounts.rs` — команды аккаунтов и настроек.
+- `src-tauri/src/tasks.rs` — выбор аккаунта, переключение, журнал, handoff.
+- `tests/pool.test.mjs` — тесты чистых функций интерфейса.
 
-## 0.6.4 Android background behavior
-Cloud-only chat. Android uses an opt-out foreground service while a response is active and during browser sign-in. Completion alerts are opt-in and omit the response text. Force-stop, device shutdown, and Android process eviction can interrupt work; live device testing is required. Dynamic registration still uses the required loopback callback; a separate verified HTTPS App Link and registered public client are prerequisites for a direct mobile OAuth integration.
+## Что проверить владельцу на Windows
+
+1. Установка `Mythos-Pool-1.1.0-Setup.exe` и запуск без аккаунтов: подсказки, статусы CLI.
+2. Вход Kiro через `kiro-cli login`: почта, модели, остаток лимита, сохранение после перезапуска приложения.
+3. Вход Antigravity через окно `agy`: почта, модели, возврат прежнего системного входа.
+4. Задача на каждом провайдере в тестовой папке с Git: поток ответа, действия инструментов, изменения файлов.
+5. Переключение: два аккаунта одного провайдера с общей моделью, искусственно исчерпанный лимит или отозванный вход; проверить, что второй аккаунт продолжил задачу, а журнал и файлы сохранились.
+6. Закреплённый аккаунт: при лимите задача должна встать на паузу без переключения; «Повторить» после сброса.
+7. Перезапуск после задачи: история и входы на месте.
