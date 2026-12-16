@@ -90,13 +90,13 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
-      - name: Publish or update GitHub Release v1.1.0
+      - name: Publish or update GitHub Release pool-v1.1.0
         shell: pwsh
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           $ErrorActionPreference = "Stop"
-          $tag = "v1.1.0"
+          $tag = "pool-v1.1.0"
           $files = @(Get-ChildItem release -File | ForEach-Object { $_.FullName })
           gh release view $tag --repo "${{ github.repository }}" *> $null
           if ($LASTEXITCODE -eq 0) {
